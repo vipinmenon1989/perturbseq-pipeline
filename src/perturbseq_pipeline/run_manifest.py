@@ -56,6 +56,7 @@ STAGES: List[tuple] = [
     ("cell_type", "Cell-type-specific perturbation analysis"),
     ("replicate", "Replicate-aware pseudobulk analysis"),
     ("context_scores", "Context-specific perturbation scoring"),
+    ("organoid", "Organoid composition and heterogeneity"),
     ("outputs", "Output writing"),
     ("report", "Report"),
 ]
@@ -74,6 +75,7 @@ OPTIONAL_MODULES = (
     "cell_type",
     "replicate",
     "context_scores",
+    "organoid",
 )
 
 

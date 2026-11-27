@@ -90,6 +90,7 @@
   {% if cell_type %}<a href="#cell_type">11. Cell types</a>{% endif %}
   {% if replicate %}<a href="#replicate">12. Replicates</a>{% endif %}
   {% if context_scores %}<a href="#context_scores">13. Context scores</a>{% endif %}
+  {% if organoid %}<a href="#organoid">14. Organoid</a>{% endif %}
   <a href="#provenance">Provenance</a>
   <a href="#outputs">Outputs</a>
 </p>
@@ -833,6 +834,55 @@ in <code>tables/pair_perturbation_by_target.csv</code>; per-target ECDFs in <cod
 <h3>13.4 Score calibration</h3>
 <div class="scroll">{{ tables.context_calibration }}</div>
 {% endif %}
+{% endif %}
+
+<!-- ===================== 14. Organoid composition ===================== -->
+{% if organoid %}
+<h2 id="organoid">14. Organoid composition and heterogeneity</h2>
+<p class="lede">
+  Does the perturbation change <b>which cells exist</b>, rather than only what they express? In a
+  developing organoid those are different phenotypes and a perturbation can produce either or both.
+</p>
+
+<div class="cards">
+  <div class="card"><div class="v">{{ organoid.kind }}</div><div class="k">Design</div></div>
+  <div class="card"><div class="v">{{ organoid.n_units }}</div><div class="k">Experimental units</div></div>
+  <div class="card"><div class="v">{{ organoid.n_organoids }}</div><div class="k">Individual organoids</div></div>
+  <div class="card"><div class="v">{{ organoid.n_unsupported }}</div><div class="k">Analyses unsupported</div></div>
+</div>
+
+<div class="warn">
+  <b>What this design can and cannot support</b>
+  <ul>
+    <li>Cell-type proportions are <b>compositional</b>: they sum to one, so an increase in one
+        population can be produced entirely by depletion of another. Tests use a centred-log-ratio
+        transform; raw fractions are shown alongside.</li>
+    <li>A change in proportion is <b>not</b> evidence of changed proliferation, death or
+        differentiation. Absolute cell numbers per organoid are not measured here.</li>
+    {% for n in organoid.unsupported %}
+    <li><b>{{ n }}</b>: not supported by this dataset — see the feasibility table for the missing
+        requirement. A pool of organoids is never substituted for an individual organoid.</li>
+    {% endfor %}
+  </ul>
+</div>
+
+{% if organoid.ran %}
+<h3>14.1 Composition and differential abundance</h3>
+{% for f in figures.organoid %}{{ render_figure(f) }}{% endfor %}
+
+<h3>14.2 Differential abundance results</h3>
+<div class="scroll">{{ tables.organoid_differential_abundance }}</div>
+
+{% if tables.organoid_phenotype_split %}
+<h3>14.3 Compositional versus transcriptional phenotype</h3>
+<div class="scroll">{{ tables.organoid_phenotype_split }}</div>
+{% endif %}
+{% else %}
+<p class="sub">{{ organoid.status_note }}</p>
+{% endif %}
+
+<h3>14.4 Analysis feasibility for this design</h3>
+<div class="scroll">{{ tables.organoid_feasibility }}</div>
 {% endif %}
 
 <!-- ===================== Provenance & module status ===================== -->

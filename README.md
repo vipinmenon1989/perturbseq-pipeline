@@ -215,8 +215,12 @@ perturbseq-pipeline run -c config.yaml --organoid      # + organoid analyses (in
 | Knockdown, PS score, lochNESS, distance, modules | yes | yes | yes |
 | Per-cell-type perturbation effects | – | yes | yes |
 | Context specificity of each perturbation | – | yes | yes |
+| Replicate-aware pseudobulk (opt-in, `replicate.enabled`) | – | yes | yes |
+| Context-specific PS / lochNESS / distance (`context_scores.enabled`) | – | yes | yes |
+| Cellular composition and differential abundance | – | – | yes |
+| Compositional vs transcriptional phenotype | – | – | yes |
 | Required extra metadata | none | a cell-identity source | identity source + experimental-unit column |
-| Documentation | this README | [`docs/cell_type_analysis.md`](docs/cell_type_analysis.md) | [`docs/organoid_analysis.md`](docs/organoid_analysis.md) |
+| Documentation | this README | [`docs/cell_type_analysis.md`](docs/cell_type_analysis.md), [`docs/replicate_analysis.md`](docs/replicate_analysis.md), [`docs/context_scores.md`](docs/context_scores.md) | all of those plus [`docs/organoid_analysis.md`](docs/organoid_analysis.md) |
 
 `--organoid` subsumes `--cell-type`; passing both is the same as `--organoid`.
 Both flags only ever switch modes *on*, and both are reflected in the resolved

@@ -401,6 +401,25 @@ context_scores:
   n_phenotype_modules: 4
   linkage_method: average
   top_n_report: 12
+organoid:
+  enabled: false
+  design:
+    pool_column: null
+    organoid_column: null
+    clone_column: null
+    batch_column: null
+    replicate_column: null
+    kind: auto
+  min_units: 3
+  min_cells_per_unit: 20
+  fdr_alpha: 0.05
+  ci_alpha: 0.05
+  differential_abundance: true
+  compositional_distance: true
+  phenotype_split: true
+  quality_summary: true
+  qc_signature_columns: []
+  top_n_report: 12
 visualization:
   perturbation_atlas: true
   ps_distance_map: true

@@ -1175,6 +1175,51 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
     else:
         status.mark("context_scores", STATUS_DISABLED, "context_scores.enabled: false", enabled=False)
     # =====================================================================
+    # Stage 12e: organoid composition and heterogeneity (--organoid)
+    # =====================================================================
+    organoid_stage = None
+    if cfg.organoid.enabled:
+        from .organoid.workflow import run_organoid_stage
+
+        status.start("organoid")
+        logger.info("=== Stage 12e: organoid composition and differential abundance ===")
+        try:
+            organoid_stage = run_organoid_stage(
+                expr,
+                cfg,
+                registry,
+                cell_type_labels=(cell_type_stage.context.labels if cell_type_stage is not None else None),
+                expression_summary=(
+                    cell_type_stage.results.summary
+                    if cell_type_stage is not None and cell_type_stage.results is not None
+                    else None
+                ),
+            )
+        except Exception as exc:
+            logger.error("Organoid stage failed: %s", exc)
+            warnings.append(f"Organoid analysis failed: {exc}")
+            status.mark("organoid", STATUS_FAILED, str(exc))
+        else:
+            for name, table in organoid_stage.tables.items():
+                if table is not None and not table.empty:
+                    _write_table(name, table, tabledir, table_paths)
+                    _table_for_report(
+                        tables,
+                        name,
+                        table,
+                        large_mode=large_mode,
+                        max_rows_large=cfg.scaling.report_preview_rows,
+                    )
+            warnings.extend(organoid_stage.notes)
+            status.mark(
+                "organoid",
+                STATUS_COMPLETED if organoid_stage.status == "completed" else STATUS_SKIPPED,
+                organoid_stage.status_note,
+            )
+        _collect("organoid analysis", cfg=cfg, large_mode=large_mode)
+    else:
+        status.mark("organoid", STATUS_DISABLED, "organoid.enabled: false", enabled=False)
+    # =====================================================================
     logger.info("=== Stage 13/14: writing outputs ===")
     status.start("outputs")
     manifest = registry.manifest()
@@ -1268,6 +1313,7 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
         cell_type=cell_type_stage,
         replicate=replicate_stage,
         context_scores=context_stage,
+        organoid=organoid_stage,
         tables=tables,
         warnings=warnings,
         summary_cards=summary_cards,

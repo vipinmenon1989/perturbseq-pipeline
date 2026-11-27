@@ -1,0 +1,162 @@
+# Organoid Perturb-seq analysis, configured against the CHOOSE cerebral-organoid
+# CRISPR knockout screen (Li & Fleck et al., Nature 2023).
+#
+#   perturbseq-pipeline run -c config/examples/organoid_choose.yaml --organoid
+#
+# This file doubles as the worked example for what organoid mode needs and what
+# a mosaic organoid screen can and cannot support. Every setting that departs
+# from the defaults is there for a stated reason.
+
+run:
+  name: choose_organoid
+  outdir: results/choose_organoid
+  seed: 0
+
+input:
+  mode: h5ad
+  h5ad: /path/to/CHOOSE_demo.h5ad
+  # CHOOSE guide identity came from a targeted amplicon off the 10x cDNA, not
+  # from guide capture. One target-gene label per cell is all that exists, so
+  # the precomputed-label path is the only honest input mode.
+  guide_obs_column: std_guide_label
+  counts_layer: null          # X already holds raw integer counts
+  normalized_layer: lognorm   # the authors' values, provenance verified
+
+metadata:
+  # Without this the lane key is auto-detected and lands on a partially
+  # populated column, producing a literal 'nan' lane.
+  key_column: std_pool
+  require_for_multilane: false
+
+guides:
+  assignment_mode: single_guide
+  # The label IS the target gene; do not split it on delimiters.
+  target_regex: '^(.*)$'
+  target_split_delims: []
+  # The pipeline's default non-targeting patterns do NOT match CHOOSE's control
+  # label. Without this line every control cell is silently classified as a
+  # targeting perturbation and the run still produces a complete report.
+  ntc_patterns:
+    - '^control2$'
+    - '^non-targeting$'
+  unassigned_label: unassigned
+
+qc:
+  # Already filtered by the authors (1000-8000 genes, <15% mito, <20% ribo).
+  # Re-filtering would re-cut an already-truncated distribution.
+  min_genes_per_cell: 0
+  min_cells_per_gene: 0
+  min_genes_final: 0
+  max_pct_mt: null
+  thresholds:
+    method: fixed             # 'fixed' with null bounds = record, do not filter
+    min_genes_floor: 0
+    min_counts_floor: null
+    max_genes_ceiling: null
+    max_counts_ceiling: null
+    max_pct_mt: null
+    flag_low: false
+    flag_high: false
+  doublets:
+    enabled: false            # doublets were already removed upstream
+
+cluster:
+  batch_key: std_pool
+
+perturbation:
+  controls: [ntc, other]
+  primary_control: ntc
+  min_cells_per_target: 30
+  # NOTE: the default hit rule also requires log2FC < 0. CHOOSE is a CRISPR
+  # KNOCKOUT screen: a frameshift need not reduce the transcript, and three
+  # CHOOSE targets show it significantly increased. Do not read 'Effective'
+  # as 'the perturbation worked'.
+
+knockdown_filter:
+  enabled: false              # transcript depletion is not a validity criterion here
+
+enrichment:
+  enabled: true
+  cluster_key: std_cell_type  # the authors' annotation, not a fresh Leiden partition
+  stratify_by: std_pool       # CMH stratified by organoid pool, as in the paper
+  primary_control: ntc
+  min_cells_per_target: 30
+
+# --- cell-type mode (implied by --organoid) --------------------------------
+cell_type:
+  enabled: true
+  annotation:
+    column: std_cell_type     # published annotation; never inferred from clusters
+  min_cells_per_group: 30
+  min_control_cells: 30
+  control: ntc
+  genes: hvg
+  max_genes: 2000
+  # CHOOSE has one guide label per gene, so guide concordance cannot run; the
+  # stage detects this and explains its own absence.
+  guide_concordance: true
+
+# --- replicate-aware analysis ----------------------------------------------
+replicate:
+  enabled: true
+  # The pool is the experimental unit. A pool is 3-7 organoids co-dissociated
+  # before sequencing; it is NOT an individual organoid.
+  unit_column: std_pool
+  unit_kind: pool
+  block_column: std_batch
+  min_replicates: 3
+  min_cells_per_sample: 20
+  method: paired_t
+  genes: cell_type_hits
+  leave_one_out: true
+  concordance: true
+
+# --- context-specific scoring ----------------------------------------------
+context_scores:
+  enabled: true
+  representation: X_pca       # one shared space for every identity
+  min_cells: 30
+  min_control_cells: 30
+  n_permutations: 200
+  distance: true
+  ps_score: false             # needs the 'ps' extra
+  lochness: false             # enable for larger contexts
+
+# --- organoid analyses ------------------------------------------------------
+organoid:
+  enabled: true
+  design:
+    pool_column: std_pool
+    batch_column: std_batch
+    # DELIBERATELY UNSET. CHOOSE pooled 3-7 organoids before dissociation and
+    # used no hashing, so individual organoids are not recoverable and clone
+    # barcodes were not deposited. Setting these to the pool column would be
+    # fabricating metadata; the stage reports organoid heterogeneity, clonal
+    # analysis, lineage tracing and non-cell-autonomous effects as NOT
+    # SUPPORTED and names the missing requirement for each.
+    organoid_column: null
+    clone_column: null
+    kind: auto                # detected as 'mosaic' from the data
+  min_units: 3
+  min_cells_per_unit: 20
+  differential_abundance: true
+  compositional_distance: true
+  phenotype_split: true
+  quality_summary: true
+
+modules:
+  enabled: true
+  cluster_key: std_cell_type
+  control: ntc
+ps_score:
+  enabled: false
+lochness:
+  enabled: false
+distance:
+  enabled: true
+  representation: X_pca
+meta_analysis:
+  enabled: true
+
+output:
+  archive: false

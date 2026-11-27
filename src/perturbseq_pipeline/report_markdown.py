@@ -618,6 +618,37 @@ def write_markdown_report(inputs: ReportInputs, path: Path) -> Path:
         L += ["", T("context_distance", 60), ""]
         if "context_cross_comparison" in tables:
             L += ["Global versus context-specific response:", "", T("context_cross_comparison", 40), ""]
+    # ---- organoid composition ----------------------------------------------------------------
+    org_stage = getattr(inputs, "organoid", None)
+    if org_stage is not None and getattr(org_stage, "design", None) is not None:
+        d = org_stage.design
+        unsupported = [v for v in d.verdicts if v.verdict == "NOT SUPPORTED"]
+        L += [
+            H("Organoid composition and heterogeneity"),
+            "",
+            "Does the perturbation change **which cells exist**, rather than only what they express?",
+            "",
+            f"- design: {d.kind}; units: {d.n_pools} (`{d.pool_column}`); "
+            f"individual organoids: {d.n_organoids if d.n_organoids is not None else 'not recoverable'}",
+            f"- {org_stage.status_note}",
+            "",
+            "Cell-type proportions are compositional (they sum to one), so an increase in one population "
+            "can be produced by depletion of another; a change in proportion is not evidence of changed "
+            "proliferation, death or differentiation.",
+            "",
+        ]
+        if unsupported:
+            L += ["Not supported by this dataset:", ""] + [
+                f"- **{v.analysis}** — {v.reason}" + (f" Missing: {v.missing}." if v.missing else "")
+                for v in unsupported
+            ] + [""]
+        if getattr(org_stage, "ran", False):
+            L += _figs(reg, "organoid", run_dir)
+            L += ["", T("organoid_differential_abundance", 60), ""]
+            if "organoid_phenotype_split" in tables:
+                L += ["Compositional versus transcriptional phenotype:", "", T("organoid_phenotype_split", 40), ""]
+        if "organoid_feasibility" in tables:
+            L += ["Analysis feasibility for this design:", "", T("organoid_feasibility", 20), ""]
     # ---- reproducibility --------------------------------------------------------------------------
     L += (
         ["## Outputs and reproducibility", ""]

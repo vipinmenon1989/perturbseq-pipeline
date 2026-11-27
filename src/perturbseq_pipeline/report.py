@@ -25,6 +25,7 @@ from .config import Config
 from .perturbation import CONTROL_LABELS, CONTROL_LABELS_MEMBERSHIP, PerturbationResults
 from .cell_type.plots import SECTION_CELL_TYPE
 from .cell_type.context_plots import SECTION_CONTEXT
+from .organoid.plots import SECTION_ORGANOID
 from .cell_type.replicate_plots import SECTION_REPLICATE
 from .plots import (
     SECTION_CLUSTERING,
@@ -84,6 +85,8 @@ class ReportInputs:
     replicate: object = None
     #: Context-specific scoring stage result, when it ran.
     context_scores: object = None
+    #: Organoid stage result, when it ran.
+    organoid: object = None
 
 
 def regression_ran(tables: Dict[str, pd.DataFrame]) -> bool:
@@ -180,6 +183,7 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
         "cell_type": reg.by_section(SECTION_CELL_TYPE),
         "replicate": reg.by_section(SECTION_REPLICATE),
         "context_scores": reg.by_section(SECTION_CONTEXT),
+        "organoid": reg.by_section(SECTION_ORGANOID),
     }
     extras = reg.extras(SECTION_PER_GENE)
     enrich_extras = reg.extras(SECTION_ENRICH_PER_TARGET)
@@ -238,6 +242,11 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
             "context_ps_score",
             "context_lochness",
             "context_phenotype_modules",
+            "organoid_feasibility",
+            "organoid_differential_abundance",
+            "organoid_composition",
+            "organoid_phenotype_split",
+            "organoid_quality_by_unit",
         )
     }
     tables_html["module_status"] = _df_to_html(inputs.module_status, 50)
@@ -498,6 +507,23 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
             "has_lochness": not ctx_res.lochness.empty,
             "notes": list(ctx_stage.notes),
         }
+    org_stage = inputs.organoid
+    organoid_ctx = None
+    if org_stage is not None and getattr(org_stage, "design", None) is not None:
+        org_design = org_stage.design
+        unsupported = [v.analysis for v in org_design.verdicts if v.verdict == "NOT SUPPORTED"]
+        organoid_ctx = {
+            "ran": bool(getattr(org_stage, "ran", False)),
+            "kind": org_design.kind,
+            "n_units": org_design.n_pools,
+            "unit_column": org_design.pool_column,
+            "n_organoids": org_design.n_organoids if org_design.n_organoids is not None else "not recoverable",
+            "n_batches": org_design.n_batches,
+            "n_unsupported": len(unsupported),
+            "unsupported": unsupported,
+            "notes": list(org_stage.notes),
+            "status_note": org_stage.status_note,
+        }
     html = template.render(
         title=cfg.report.title,
         run_name=cfg.run.name,
@@ -546,6 +572,7 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
         cell_type=cell_type_ctx,
         replicate=replicate_ctx,
         context_scores=context_ctx,
+        organoid=organoid_ctx,
         distance_space=distance_space_ctx,
         distance_space_extras=distance_space_extras,
         distance_space_extra_names=[f"{r.name}.{cfg.report.figure_format}" for r in distance_space_extras],
