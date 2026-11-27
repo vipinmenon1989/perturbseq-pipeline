@@ -1,20 +1,21 @@
 #!/usr/bin/env python
 """Locate or fetch the organoid demonstration datasets.
 
-Mirrors the behaviour of ``demo/fetch_demo_data.py`` for the organoid lane, with
-one deliberate difference: **no download URL is invented**. The CHOOSE H5ADs are
-derived files that are too large to track in git and have no approved hosting
-location yet, so this script:
+Mirrors the behaviour of ``demo/fetch_demo_data.py`` for the organoid lane.
 
-* finds an existing local copy and verifies it against the manifest;
-* writes a ready-to-run config pointing at it;
-* explains exactly what to do when no copy is found.
+The default dataset, ``CHOOSE_mini``, is **already in the repository** — 27 MB
+of real CHOOSE data under CC BY 4.0 — so the usual case needs no download at
+all. For the larger subsets this script finds an existing local copy, verifies
+it against the manifest by size and SHA-256, and writes a ready-to-run config.
+**No download URL is invented**: a URL appears only once it is published and
+verified, and until then the script says what to do instead.
 
 A synthetic fixture is always available with no network access at all, so the
 organoid code paths can be exercised anywhere.
 
     python demo/organoid/fetch_organoid_data.py --list
-    python demo/organoid/fetch_organoid_data.py --dataset CHOOSE_demo --source /path/to/dir
+    python demo/organoid/fetch_organoid_data.py                       # CHOOSE_mini, bundled
+    python demo/organoid/fetch_organoid_data.py --dataset CHOOSE_organoid_demo --source /path/to/dir
     python demo/organoid/fetch_organoid_data.py --synthetic --dest demo_data/organoid
 """
 
@@ -72,7 +73,16 @@ def _find_local(entry: Dict, extra: Optional[Path] = None) -> Optional[Path]:
     return None
 
 
-def _check_size(path: Path, entry: Dict) -> List[str]:
+def sha256(path: Path, chunk: int = 1 << 20) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(chunk), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _check_integrity(path: Path, entry: Dict, *, verify_hash: bool = True) -> List[str]:
+    """Size first (cheap), then the checksum, which is what actually decides."""
     problems = []
     expected = entry.get("bytes")
     if expected and path.stat().st_size != expected:
@@ -80,6 +90,14 @@ def _check_size(path: Path, entry: Dict) -> List[str]:
             f"size mismatch: {path.stat().st_size:,} bytes on disk, manifest says {expected:,}. "
             "This is not the file the manifest describes."
         )
+    expected_hash = entry.get("sha256")
+    if expected_hash and verify_hash:
+        actual = sha256(path)
+        if actual != expected_hash:
+            problems.append(
+                f"SHA-256 mismatch:\n    on disk:   {actual}\n    manifest:  {expected_hash}\n"
+                "  The file has been modified or is a different build. Do not publish results from it."
+            )
     return problems
 
 
@@ -105,6 +123,7 @@ def _write_config(entry: Dict, h5ad: Path, dest: Path) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
     if example.is_file():
         text = example.read_text()
+        text = text.replace("demo/organoid/CHOOSE_mini.h5ad", str(h5ad))
         text = text.replace("/path/to/CHOOSE_demo.h5ad", str(h5ad))
         text = text.replace("results/choose_organoid", f"results/{entry['name']}")
         dest.write_text(text)
@@ -143,12 +162,13 @@ def _make_synthetic(dest: Path, seed: int = 0) -> Path:
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--list", action="store_true", help="describe the datasets in the manifest")
-    parser.add_argument("--dataset", default="CHOOSE_demo", help="dataset name from the manifest")
+    parser.add_argument("--dataset", default="CHOOSE_mini", help="dataset name from the manifest")
     parser.add_argument("--source", default=None, help="directory holding an existing copy")
     parser.add_argument("--dest", default="demo_data/organoid", help="where to write the config (and fixture)")
     parser.add_argument("--write-config", default=None, help="path for the generated run config")
     parser.add_argument("--synthetic", action="store_true", help="generate the offline synthetic fixture instead")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--no-verify", action="store_true", help="skip the SHA-256 check (size is still checked)")
     args = parser.parse_args(argv)
 
     manifest = load_manifest()
@@ -170,30 +190,50 @@ def main(argv: Optional[List[str]] = None) -> int:
     entry = _entry(manifest, args.dataset)
     found = _find_local(entry, Path(args.source) if args.source else None)
     if found is None:
+        if entry.get("tracked_in_git"):
+            print(
+                f"{entry['name']} should be in the repository at {entry.get('local_path')} but is not.\n"
+                "Run this from the repository root, or re-clone: it is tracked in git, not downloaded.",
+                file=sys.stderr,
+            )
+            return 1
         print(f"No local copy of {entry['name']} was found.", file=sys.stderr)
         print(file=sys.stderr)
-        print("This file is a derived dataset of several hundred MB. It is not tracked in git, and", file=sys.stderr)
-        print("no download URL is published here because none has been approved; inventing one would", file=sys.stderr)
-        print("point you at something that does not exist. To proceed, either:", file=sys.stderr)
+        url = entry.get("download_url")
+        if url:
+            print(f"Download it from:\n  {url}", file=sys.stderr)
+            print(f"then re-run with --source pointing at the directory you saved it in.", file=sys.stderr)
+            return 1
+        print("This file is a derived dataset of tens of megabytes. It is not tracked in git, and", file=sys.stderr)
+        print("no download URL is recorded for it yet; inventing one would point you at something", file=sys.stderr)
+        print("that does not exist. To proceed, either:", file=sys.stderr)
         print(file=sys.stderr)
-        print("  1. pass --source /path/to/directory holding the file, or", file=sys.stderr)
-        print("  2. rebuild it from the public source:", file=sys.stderr)
-        src = entry.get("accession", {}).get("processed_data")
+        print("  1. use the bundled dataset instead: --dataset CHOOSE_mini (it is already here), or", file=sys.stderr)
+        print("  2. pass --source /path/to/directory holding the file, or", file=sys.stderr)
+        print("  3. rebuild it from the public source:", file=sys.stderr)
+        src = (entry.get("accession") or {}).get("processed_data")
         if src:
             print(f"       processed data: {src}", file=sys.stderr)
         print("       conversion: Organoid_PerturbSeq/scripts/CHOOSE/", file=sys.stderr)
-        print("  3. or run with --synthetic for an offline fixture that needs no data at all.", file=sys.stderr)
+        print("  4. or run with --synthetic for an offline fixture that needs no data at all.", file=sys.stderr)
         return 1
 
-    problems = _check_size(found, entry)
+    problems = _check_integrity(found, entry, verify_hash=not args.no_verify)
     for problem in problems:
         print(f"WARNING: {problem}", file=sys.stderr)
     print(f"Found {entry['name']}: {found}")
     if entry.get("n_cells"):
         print(f"  {entry['n_cells']:,} cells x {entry.get('n_genes', 0):,} genes")
-    print("  Limitations that affect what you can conclude:")
-    for item in (entry.get("known_limitations") or [])[:4]:
-        print(f"    - {str(item).strip()}")
+    if entry.get("sha256") and not args.no_verify and not problems:
+        print(f"  SHA-256 verified: {entry['sha256']}")
+    lic = (entry.get("license") or {}).get("data")
+    if lic:
+        print(f"  licence: {lic} — cite the original authors (see the manifest)")
+    limitations = entry.get("known_limitations") or entry.get("does_not_support") or []
+    if limitations:
+        print("  Limitations that affect what you can conclude:")
+        for item in limitations[:4]:
+            print(f"    - {str(item).strip()}")
 
     config_path = Path(args.write_config) if args.write_config else Path(args.dest) / f"{entry['name']}.yaml"
     written = _write_config(entry, found, config_path)

@@ -19,6 +19,11 @@
 # Single-cell / large data objects
 # -------------------------------------------------------------------------
 *.h5ad
+# Exception: the small real CHOOSE organoid demonstration dataset (27 MB) is
+# tracked on purpose, so that `git clone` alone yields a runnable real-data
+# demo with no download and no R. CC BY 4.0, Zenodo record 8074791; full
+# provenance in demo/organoid/dataset_manifest.yaml.
+!demo/organoid/CHOOSE_mini.h5ad
 *.h5
 *.hdf5
 *.loom

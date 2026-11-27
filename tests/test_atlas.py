@@ -36,6 +36,20 @@ def _cfg() -> Config:
     return cfg
 
 
+def _cell_type_summary() -> pd.DataFrame:
+    """A minimal transcriptional dimension, enough to give the atlas an index."""
+    idx = pd.DataFrame(
+        [("A", "ct1"), ("A", "ct2"), ("B", "ct1"), ("B", "ct2")],
+        columns=["target_gene", "cell_type"],
+    )
+    return idx.assign(
+        n_perturbed=[100, 90, 80, 70],
+        n_control=[50, 50, 50, 50],
+        effect_magnitude=[10.0, 2.0, 5.0, 4.0],
+        n_genes_fdr_sig=[20, 1, 8, 6],
+    )
+
+
 @pytest.fixture
 def pieces():
     """One table per dimension, as the stages would produce them."""
@@ -237,3 +251,63 @@ def test_stage_skips_cleanly_when_nothing_ran():
 
 def test_atlas_defaults_are_off():
     assert Config().atlas.enabled is False
+
+
+# ---------------------------------------------------------------------------
+# A stage that was switched off and a stage that ran and found nothing
+# testable are different facts. Recording both as "stage disabled" is the exact
+# conflation the atlas exists to prevent.
+# ---------------------------------------------------------------------------
+
+
+def test_absent_dimension_distinguishes_disabled_from_not_testable():
+    from perturbseq_pipeline.organoid.atlas import (
+        STATUS_DISABLED,
+        STATUS_FAILED,
+        STATUS_MISSING,
+        STATUS_NOT_TESTABLE,
+        _absent_reason,
+    )
+
+    assert _absent_reason("replicate", {"replicate": "disabled"}) == STATUS_DISABLED
+    assert _absent_reason("replicate", {"replicate": "skipped"}) == STATUS_NOT_TESTABLE
+    assert _absent_reason("replicate", {"replicate": "failed"}) == STATUS_FAILED
+    assert _absent_reason("replicate", {"replicate": "completed"}) == STATUS_MISSING
+
+
+def test_skipped_replicate_stage_is_not_testable_not_disabled():
+    """Regression: a replicate stage that ran and found nothing was reported
+    as 'stage disabled', which reads as 'you did not ask for it'."""
+    from perturbseq_pipeline.organoid.atlas import (
+        STATUS_DISABLED,
+        STATUS_NOT_TESTABLE,
+        build_atlas,
+    )
+
+    cfg = _cfg()
+    cfg.replicate.enabled = True
+    atlas = build_atlas(
+        cfg,
+        cell_type_summary=_cell_type_summary(),
+        replicate_results=None,          # the stage ran but produced nothing
+        replicate_comparison=None,
+        stage_status={"cell_type": "completed", "replicate": "skipped"},
+    )
+    rows = atlas.dimensions.set_index("dimension")["reason"]
+    assert rows["replicate-aware DE"] == STATUS_NOT_TESTABLE
+    assert rows["replicate-aware DE"] != STATUS_DISABLED
+    assert (atlas.by_cell_type["n_de_genes_replicate_level_status"] == STATUS_NOT_TESTABLE).all()
+
+
+def test_disabled_replicate_stage_is_still_reported_as_disabled():
+    from perturbseq_pipeline.organoid.atlas import STATUS_DISABLED, build_atlas
+
+    cfg = _cfg()
+    cfg.replicate.enabled = False
+    atlas = build_atlas(
+        cfg,
+        cell_type_summary=_cell_type_summary(),
+        stage_status={"cell_type": "completed", "replicate": "disabled"},
+    )
+    rows = atlas.dimensions.set_index("dimension")["reason"]
+    assert rows["replicate-aware DE"] == STATUS_DISABLED

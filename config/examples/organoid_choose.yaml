@@ -3,6 +3,10 @@
 #
 #   perturbseq-pipeline run -c config/examples/organoid_choose.yaml --organoid
 #
+# It runs out of the box on the real CHOOSE data bundled with this repository
+# (demo/organoid/CHOOSE_mini.h5ad, 3,705 cells, 27 MB). Every path below is
+# relative to the repository root, so no machine-specific path is required.
+#
 # This file doubles as the worked example for what organoid mode needs and what
 # a mosaic organoid screen can and cannot support. Every setting that departs
 # from the defaults is there for a stated reason.
@@ -14,13 +18,19 @@ run:
 
 input:
   mode: h5ad
-  h5ad: /path/to/CHOOSE_demo.h5ad
+  # The bundled real-data demo. Point this at CHOOSE_organoid_demo.h5ad or
+  # CHOOSE_full.h5ad for the larger subsets; nothing else needs to change.
+  h5ad: demo/organoid/CHOOSE_mini.h5ad
   # CHOOSE guide identity came from a targeted amplicon off the 10x cDNA, not
   # from guide capture. One target-gene label per cell is all that exists, so
   # the precomputed-label path is the only honest input mode.
   guide_obs_column: std_guide_label
   counts_layer: null          # X already holds raw integer counts
-  normalized_layer: lognorm   # the authors' values, provenance verified
+  # The distributed demo files carry no 'lognorm' layer: it is exactly
+  # log1p(counts/total*1e4), verified to 1.8e-15 against the authors' values,
+  # so it is recomputed here rather than shipped. Set this to 'lognorm' when
+  # running against CHOOSE_full.h5ad, which does carry it.
+  normalized_layer: null
 
 metadata:
   # Without this the lane key is auto-detected and lands on a partially
@@ -84,7 +94,10 @@ enrichment:
 
 # --- cell-type mode (implied by --organoid) --------------------------------
 cell_type:
-  enabled: true
+  # Left false on purpose: `--cell-type` and `--organoid` switch it on, so this
+  # file demonstrates the flags rather than bypassing them. Setting it true here
+  # is equally valid; the flags only ever switch a mode ON, never off.
+  enabled: false
   annotation:
     column: std_cell_type     # published annotation; never inferred from clusters
   min_cells_per_group: 30
@@ -119,12 +132,19 @@ context_scores:
   min_control_cells: 30
   n_permutations: 200
   distance: true
-  ps_score: false             # needs the 'ps' extra
-  lochness: false             # enable for larger contexts
+  # Needs the 'ps' extra (pip install -e ".[ps]"); harmless if absent, the
+  # stage reports why it was skipped.
+  ps_score: true
+  # The PS signature is derived from the cells it scores. This runs the same
+  # implementation on two disjoint halves of each identity and reports whether
+  # the estimates agree: a diagnostic of that circularity, not a corrected score.
+  ps_split_half: true
+  # lochNESS per identity, for identities above min_cells_for_lochness.
+  lochness: true
 
 # --- organoid analyses ------------------------------------------------------
 organoid:
-  enabled: true
+  enabled: false              # switched on by --organoid
   design:
     pool_column: std_pool
     batch_column: std_batch
@@ -183,6 +203,18 @@ distance:
   representation: X_pca
 meta_analysis:
   enabled: true
+
+# --- integrated atlas -------------------------------------------------------
+atlas:
+  enabled: true
+  # No composite score is produced: the dimensions are different quantities with
+  # different power, and a weighted sum would hide which one actually moved.
+  # A value that could not be computed is NaN with a *_status column saying why,
+  # never 0 - 0 means "measured, no effect".
+  write_feature_matrix: true
+  # Group by experimental_unit when splitting for training; splitting by cell
+  # leaks, because cells from one organoid pool are not independent.
+  write_unit_support: true
 
 output:
   archive: false

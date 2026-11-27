@@ -1,0 +1,138 @@
+# Cell-type-specific Perturb-seq analysis on the bundled real CHOOSE data.
+#
+#   perturbseq-pipeline run -c config/examples/choose_cell_type.yaml --cell-type
+#
+# Same dataset as config/examples/organoid_choose.yaml, but only the analyses
+# that apply to ANY heterogeneous screen: per-identity perturbation effects,
+# replicate-aware pseudobulk, and context-specific scoring. The organoid-only
+# stages (composition, trajectory, regulatory programs, atlas) are absent, so
+# they stay at their default `enabled: false`.
+#
+# Every path is relative to the repository root. No R, no Seurat, no download.
+#
+# For a generic template that is not tied to CHOOSE, see cell_type.yaml.
+
+run:
+  name: choose_cell_type
+  outdir: results/choose_cell_type
+  seed: 0
+
+input:
+  mode: h5ad
+  h5ad: demo/organoid/CHOOSE_mini.h5ad
+  # CHOOSE guide identity came from a targeted amplicon off the 10x cDNA, not
+  # from guide capture: one target-gene label per cell is all that exists.
+  guide_obs_column: std_guide_label
+  counts_layer: null          # X already holds raw integer counts
+  # Recomputed rather than shipped: the authors' 'lognorm' values are exactly
+  # log1p(counts/total*1e4), verified to 1.8e-15 during conversion.
+  normalized_layer: null
+
+metadata:
+  key_column: std_pool        # the pool is the lane and the replicate unit
+  require_for_multilane: false
+
+guides:
+  assignment_mode: single_guide
+  target_regex: '^(.*)$'      # the label IS the target gene
+  target_split_delims: []
+  # The pipeline's default non-targeting patterns do NOT match CHOOSE's control
+  # label 'Control2'. Without this line every control cell is silently
+  # classified as a targeting perturbation and the run still completes.
+  ntc_patterns:
+    - '^control2$'
+    - '^non-targeting$'
+  unassigned_label: unassigned
+
+qc:
+  # Already filtered by the authors; re-filtering would re-cut a truncated
+  # distribution. 'fixed' with null bounds records the distributions and
+  # removes nothing.
+  min_genes_per_cell: 0
+  min_cells_per_gene: 0
+  min_genes_final: 0
+  max_pct_mt: null
+  thresholds:
+    method: fixed
+    min_genes_floor: 0
+    min_counts_floor: null
+    max_genes_ceiling: null
+    max_counts_ceiling: null
+    max_pct_mt: null
+    flag_low: false
+    flag_high: false
+  doublets:
+    enabled: false
+
+cluster:
+  batch_key: std_pool
+
+perturbation:
+  controls: [ntc, other]
+  primary_control: ntc
+  min_cells_per_target: 30
+
+knockdown_filter:
+  # CRISPR KNOCKOUT: a frameshift need not reduce the transcript, so transcript
+  # depletion is not a validity criterion and must not be used to filter.
+  enabled: false
+
+enrichment:
+  enabled: true
+  cluster_key: std_cell_type  # the published annotation, not a Leiden partition
+  stratify_by: std_pool
+  primary_control: ntc
+  min_cells_per_target: 30
+
+# --- cell-type mode ---------------------------------------------------------
+cell_type:
+  enabled: false              # switched on by --cell-type
+  annotation:
+    column: std_cell_type     # a named identity source; never inferred from clusters
+  min_cells_per_group: 30
+  min_control_cells: 30
+  control: ntc
+  genes: hvg
+  max_genes: 2000
+  guide_concordance: true     # detects that CHOOSE has one label per gene and says so
+
+# --- replicate-aware analysis ----------------------------------------------
+replicate:
+  enabled: true
+  # The pool is the experimental unit. A pool is 3-7 organoids co-dissociated
+  # before sequencing; it is NOT an individual organoid, and the pool
+  # identifier is never substituted for one.
+  unit_column: std_pool
+  unit_kind: pool
+  block_column: std_batch
+  min_replicates: 3
+  min_cells_per_sample: 20
+  method: paired_t
+  genes: cell_type_hits
+  leave_one_out: true
+  concordance: true
+
+# --- context-specific scoring ----------------------------------------------
+context_scores:
+  enabled: true
+  representation: X_pca       # ONE shared space, so magnitudes are comparable
+  min_cells: 30
+  min_control_cells: 30
+  n_permutations: 200
+  distance: true
+  ps_score: true              # needs the 'ps' extra; reports why if absent
+  ps_split_half: true         # circularity diagnostic, not a corrected score
+  lochness: true
+
+modules:
+  enabled: true
+  cluster_key: std_cell_type
+  control: ntc
+distance:
+  enabled: true
+  representation: X_pca
+meta_analysis:
+  enabled: true
+
+output:
+  archive: false

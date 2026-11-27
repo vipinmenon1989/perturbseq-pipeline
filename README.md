@@ -197,44 +197,153 @@ node. No GPU needed; when one is present and the `gpu` extra is installed,
 
 ---
 
-## Analysis modes: default, cell-type, organoid
+## Additional Optional Analyses
 
-The default command is unchanged. Two optional flags add analyses for
-experiments whose cells are **not** a single homogeneous population.
+The pipeline above is unchanged. Everything in this section is **off unless you
+ask for it**, and exists for experiments whose cells are *not* one homogeneous
+population — primary tissue, differentiated cultures, co-cultures, stem-cell
+systems and organoids.
 
 ```bash
-perturbseq-pipeline run -c config.yaml                 # default
+perturbseq-pipeline run -c config.yaml                 # default, unchanged
 perturbseq-pipeline run -c config.yaml --cell-type     # + per-cell-type analysis
 perturbseq-pipeline run -c config.yaml --organoid      # + organoid analyses (includes --cell-type)
 ```
 
-| | default | `--cell-type` | `--organoid` |
-|---|---|---|---|
-| **Use it when** | one cell population (cell lines, iPSC screens) | several cellular identities (primary tissue, differentiated cultures, co-cultures, organoids) | organoids and other multicellular systems |
-| Guide assignment, QC, clustering | yes | yes | yes |
-| Knockdown, PS score, lochNESS, distance, modules | yes | yes | yes |
-| Per-cell-type perturbation effects | – | yes | yes |
-| Context specificity of each perturbation | – | yes | yes |
-| Replicate-aware pseudobulk (opt-in, `replicate.enabled`) | – | yes | yes |
-| Context-specific PS / lochNESS / distance (`context_scores.enabled`) | – | yes | yes |
-| Cellular composition and differential abundance | – | – | yes |
-| Compositional vs transcriptional phenotype | – | – | yes |
-| Developmental trajectory (`trajectory.enabled`) | – | – | yes |
-| Cell-type-specific regulatory programs (`regulatory.enabled`) | – | – | yes |
-| Integrated perturbation atlas (`atlas.enabled`) | – | – | yes |
-| Required extra metadata | none | a cell-identity source | identity source + experimental-unit column |
-| Documentation | this README | [`cell_type_analysis`](docs/cell_type_analysis.md), [`replicate_analysis`](docs/replicate_analysis.md), [`context_scores`](docs/context_scores.md) | all of those plus [`organoid_analysis`](docs/organoid_analysis.md), [`trajectory_and_programs`](docs/trajectory_and_programs.md), [`atlas`](docs/atlas.md) |
+Both flags only ever switch modes **on**, and both are recorded in the resolved
+configuration, the run manifest and the report.
 
-`--organoid` subsumes `--cell-type`; passing both is the same as `--organoid`.
-Both flags only ever switch modes *on*, and both are reflected in the resolved
-configuration, the run manifest and the report. Equivalent YAML:
+### Cell-type-specific Perturb-seq analysis
 
-```yaml
-cell_type:
-  enabled: true
-  annotation:
-    column: cell_type     # the identity source; never inferred from clusters
+> **Does the same genetic perturbation produce different responses in different
+> cellular identities?**
+
+A pipeline that treats a dataset as one population is right for a cell-line
+screen and wrong for a heterogeneous one: a perturbation that reshapes one cell
+type and leaves the rest alone looks like a weak global effect. This mode
+compares perturbed against control cells **within each identity**.
+
+- cell-type-specific target expression and differential expression
+- perturbation × cell-type representation, with coverage and feasibility reporting
+- replicate-aware analysis where biological replicates exist (`replicate.enabled`)
+- context-specific PS score, lochNESS and perturbation distance (`context_scores.enabled`)
+- context-specific phenotype modules
+
+```bash
+perturbseq-pipeline run -c config.yaml --cell-type
 ```
+
+**Required:** a named cell-identity source — an `obs` column, an external table,
+or a marker reference. A Leiden partition is never promoted to a cell type on
+its own; naming a cluster column is allowed but logs that cluster labels are not
+biological cell types. **Optional:** a column identifying the experimental unit
+(donor, pool, organoid, batch), which unlocks replicate-level inference.
+
+Details: [`docs/cell_type_analysis.md`](docs/cell_type_analysis.md),
+[`docs/replicate_analysis.md`](docs/replicate_analysis.md),
+[`docs/context_scores.md`](docs/context_scores.md).
+
+### Organoid Perturb-seq analysis
+
+> **How does a perturbation change the cellular composition, developmental
+> progression and regulatory behaviour of a multicellular system?**
+
+```bash
+perturbseq-pipeline run -c config.yaml --organoid
+```
+
+Organoid mode **includes cell-type-specific analysis**, and adds:
+
+- organoid and pool composition, and differential cellular abundance
+- compositional distance, and separation of composition from transcriptional effects
+- developmental trajectories and maturation-associated programs
+- cell-type-specific regulatory programs
+- the integrated organoid phenotype atlas
+
+**What an organoid dataset must actually contain.** The analyses below are
+*refused* rather than approximated when the metadata is not there, and each
+refusal names its missing requirement in `organoid_feasibility.csv`:
+
+| Analysis | Needs |
+|---|---|
+| differential abundance | an experimental-unit column (pool, batch, donor) |
+| organoid heterogeneity | a genuine **per-organoid** identifier (hashing, or one library per organoid) |
+| clonal analysis | a clone barcode per cell |
+| lineage tracing | heritable lineage barcodes |
+| non-cell-autonomous effects | spatial data, or organoid-resolved sampling with a measured mutant fraction |
+
+**A pool of organoids is not an organoid.** Where organoids were co-dissociated
+before sequencing, per-organoid variation is gone, and the pool identifier is
+never substituted for it — a column that merely copies the pool column is
+detected and rejected. In the bundled CHOOSE demo, four of the five analyses
+above are reported as `NOT SUPPORTED` for exactly this reason.
+
+Details: [`docs/organoid_analysis.md`](docs/organoid_analysis.md),
+[`docs/trajectory_and_programs.md`](docs/trajectory_and_programs.md),
+[`docs/atlas.md`](docs/atlas.md).
+
+### Which mode should I use?
+
+| Functionality | default | `--cell-type` | `--organoid` |
+|---|---|---|---|
+| Guide assignment, QC, clustering, knockdown, PS, lochNESS, distance, modules | yes | yes | yes |
+| Cell-type-specific expression and differential expression | – | yes | yes |
+| Context specificity of each perturbation | – | yes | yes |
+| Replicate-aware pseudobulk (`replicate.enabled`) | – | where supported | where supported |
+| Context-specific PS / lochNESS / distance (`context_scores.enabled`) | – | yes | yes |
+| Differential cellular abundance | existing cluster enrichment | existing cluster enrichment | yes, replicate-aware |
+| Compositional vs transcriptional phenotype | – | – | yes |
+| Developmental trajectory (`trajectory.enabled`) | – | – | where supported |
+| Cell-type-specific regulatory programs (`regulatory.enabled`) | – | – | where supported |
+| Integrated perturbation atlas (`atlas.enabled`) | – | – | yes |
+| Extra metadata required | none | a cell-identity source | identity source + experimental-unit column |
+
+"Where supported" means the stage checks the design and declines, with a reason,
+rather than producing a number it cannot justify. Use these modes only when the
+biological context and metadata are genuinely there: on a homogeneous cell-line
+screen the default mode is the correct one.
+
+### Real-world organoid demo
+
+A **real** 27 MB slice of the CHOOSE cerebral-organoid CRISPR knockout screen
+ships with this repository, so the demo needs no download, no R and no Seurat.
+
+| | |
+|---|---|
+| File | [`demo/organoid/CHOOSE_mini.h5ad`](demo/organoid/CHOOSE_mini.h5ad) (26.6 MB) |
+| Source | Li C.\*, Fleck J.S.\*, Martins-Costa C. et al., *Single-cell brain organoid screening identifies developmental defects in autism*, **Nature** 621, 2023. [doi:10.1038/s41586-023-06473-y](https://doi.org/10.1038/s41586-023-06473-y) |
+| Data | Zenodo [10.5281/zenodo.8074791](https://doi.org/10.5281/zenodo.8074791), **CC BY 4.0** |
+| Content | 3,705 cells × 33,850 genes; 8 knockout targets; 928 non-targeting control cells; 15 annotated cell types; 13 pools across 3 batches; 250 uninduced wild-type cells; 1,974 cells carrying the authors' pseudotime |
+| SHA-256 | `1591fcac7b12e17325a585242487f0e8ff09ebf61dfb0c063d4e8a1bcde2c6f8` |
+| Provenance | [`demo/organoid/dataset_manifest.yaml`](demo/organoid/dataset_manifest.yaml) |
+
+```bash
+pip install -e ".[ps]"      # the 'ps' extra enables the PS score; the rest needs no extras
+
+perturbseq-pipeline run -c config/examples/choose_cell_type.yaml --cell-type
+perturbseq-pipeline run -c config/examples/organoid_choose.yaml  --organoid
+```
+
+Both write tables, figures and an HTML + Markdown report under `results/`.
+Walkthrough with interpretation:
+[`notebooks/demo_organoid_pipeline.ipynb`](notebooks/demo_organoid_pipeline.ipynb).
+A larger subset (7,705 cells, 19 pools) and a synthetic offline fixture are
+available through [`demo/organoid/fetch_organoid_data.py`](demo/organoid/fetch_organoid_data.py).
+
+**Read the limitations before quoting a number from it.** CHOOSE pooled 3–7
+organoids before dissociation and deposited no clone barcodes or per-sgRNA
+measurements, so organoid-level and clonal analyses are not supported. It is a
+CRISPR **knockout** screen, so reduced target mRNA is not evidence that the
+knockout worked. And the demo subset is small: a negative replicate-level result
+in it means low power, not absence of effect.
+
+### Backward compatibility
+
+**The existing Perturb-seq workflow remains the default.** Cell-type-specific
+and organoid-specific analyses are optional extensions and are disabled unless
+explicitly enabled. With no flag and no new configuration section, the pipeline
+loads, assigns, filters, analyses and reports exactly as before — the golden
+reference tests that pin the default behaviour are unchanged and still pass.
 
 **What these modes do not do.**
 
@@ -242,22 +351,13 @@ cell_type:
   independent replicates. Replicate-level inference is reported separately, and
   a contrast that was never testable is labelled as such rather than as a
   negative result.
-- **Individual organoid heterogeneity requires genuine per-organoid
-  identifiers.** Where organoids were pooled before dissociation the analysis is
-  refused; a pool identifier is never substituted for an organoid.
-- **Lineage tracing requires genuine lineage information.** Neither a
-  transcriptional "lineage" annotation nor pseudotime is a traced lineage.
-- Clonal analysis requires clone barcodes; ligand-receptor output is exploratory
-  co-expression, not communication.
-- A CRISPR knockout need not reduce its own transcript, so transcript depletion
-  is never used as a validity criterion.
-
-Each refusal appears in `organoid_feasibility.csv` with the missing requirement
-named, and in the report.
-
-**Demonstration data.** [`demo/organoid/`](demo/organoid/) holds a manifest with
-full provenance, a fetch script, and a synthetic fixture that runs offline.
-Walkthrough: [`notebooks/demo_organoid_pipeline.ipynb`](notebooks/demo_organoid_pipeline.ipynb).
+- Pseudotime is not a traced lineage, and neither is a transcriptional "lineage"
+  annotation.
+- Ligand-receptor output is exploratory co-expression, not communication.
+- Relative abundance is compositional: it implies nothing on its own about
+  proliferation, death or differentiation.
+- The atlas produces no composite score, and never records a missing
+  measurement as zero.
 
 ---
 

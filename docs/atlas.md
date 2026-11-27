@@ -41,8 +41,17 @@ column saying why:
 |---|---|
 | `measured` | the stage computed it |
 | `not testable` | the design could not support the test (e.g. too few replicate units) |
-| `stage disabled` | the stage did not run in this configuration |
+| `stage disabled` | the stage was switched off in this configuration |
+| `stage failed` | the stage was asked for, ran, and errored |
 | `not reported by the stage` | the stage ran but produced no value for this row |
+
+**`stage disabled` and `not testable` are not interchangeable.** "You did not
+ask for this" and "you asked, and the design cannot answer" are different
+facts, and only the second says anything about the experiment. The atlas
+therefore reads each contributing stage's real status rather than inferring it
+from an empty table: a replicate stage that ran and found no contrast with
+enough units is recorded as `not testable`, not as disabled. `reason` in
+`atlas_dimensions.csv` uses the same vocabulary.
 
 **An absent measurement is never written as zero.** Zero means "measured, no
 effect", and the difference matters enormously for anything trained on these

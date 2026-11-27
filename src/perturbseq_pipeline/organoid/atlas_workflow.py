@@ -46,6 +46,15 @@ def _table(stage, name: str) -> Optional[pd.DataFrame]:
     return frame if frame is not None and not frame.empty else None
 
 
+def _status(stage_obj, enabled: bool) -> str:
+    """The status the pipeline gave a stage, as the atlas needs to read it."""
+    if not enabled:
+        return "disabled"
+    if stage_obj is None:
+        return "disabled"
+    return str(getattr(stage_obj, "status", "completed") or "completed")
+
+
 def run_atlas_stage(
     cfg: Config,
     registry: Optional[FigureRegistry] = None,
@@ -59,8 +68,19 @@ def run_atlas_stage(
 ) -> AtlasStage:
     """Join every available dimension into the integrated atlas."""
     stage = AtlasStage()
+    # The real status of each contributing stage, so a dimension that is absent
+    # because its stage found nothing testable is not recorded as "disabled".
+    stage_status = {
+        "cell_type": _status(cell_type_stage, cfg.cell_type.enabled),
+        "replicate": _status(replicate_stage, cfg.replicate.enabled),
+        "context_scores": _status(context_stage, cfg.context_scores.enabled),
+        "organoid": _status(organoid_stage, cfg.organoid.enabled),
+        "trajectory": _status(development_stage, cfg.trajectory.enabled),
+        "regulatory": _status(development_stage, cfg.regulatory.enabled),
+    }
     results = build_atlas(
         cfg,
+        stage_status=stage_status,
         cell_type_summary=_table(cell_type_stage, "cell_type_summary"),
         cell_type_target_expression=_table(cell_type_stage, "cell_type_target_expression"),
         replicate_results=_table(replicate_stage, "replicate_differential"),

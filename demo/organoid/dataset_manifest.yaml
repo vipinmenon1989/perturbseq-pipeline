@@ -4,13 +4,151 @@
 # whether a result from one of these files can be trusted, and what it cannot
 # support. Read it before using a dataset, and update it if a file is replaced.
 #
-# The H5AD files are NOT tracked in git (.gitignore excludes *.h5ad). Point
-# `local_path` at an existing copy, or use fetch_organoid_data.py once an
-# approved hosting location exists. No download URL is invented here.
+# CHOOSE_mini IS tracked in git: it is 27 MB of real CHOOSE data, redistributed
+# under CC BY 4.0, so a clone alone gives a runnable real-data demo. The larger
+# files are not tracked; point `local_path` at an existing copy or fetch the
+# release asset. No download URL is invented here.
 
-schema_version: 1
+schema_version: 2
 
 datasets:
+
+  - name: CHOOSE_mini
+    title: CHOOSE cerebral organoid CRISPR knockout screen - bundled demonstration subset
+    role: >-
+      The real-data demo shipped with this repository. Small enough to commit,
+      large enough to exercise every optional analysis on genuine experimental
+      data. This is what the documented demo commands run on.
+    inherits_provenance_from: CHOOSE_demo
+
+    local_path: demo/organoid/CHOOSE_mini.h5ad
+    tracked_in_git: true
+    download_url: null          # not needed: the file is in the repository
+    bytes: 26552291
+    sha256: 1591fcac7b12e17325a585242487f0e8ff09ebf61dfb0c063d4e8a1bcde2c6f8
+    n_cells: 3705
+    n_genes: 33850
+    nnz: 14730014
+    median_genes_per_cell: 3874
+    x_layer: raw integer UMI counts (sparse CSR float32), values unchanged
+    layers: {}                  # see storage_notes
+
+    contents:
+      n_targets: 8
+      targets: [ARID1B, ASH1L, BAZ2B, CIC, KMT2C, LEO1, MED13, TBL1XR1]
+      n_control_cells: 928      # non-targeting (Control2)
+      n_cell_types: 15
+      n_pools: 13               # 11 induced pools carrying matched controls + 2 uninduced
+      n_batches: 3
+      induced: 3455
+      uninduced: 250            # the wild-type arm
+      cells_with_pseudotime: 1974
+      lineages: {excitatory: 2004, inhibitory: 1701}
+      obsm: [X_pca, X_umap, guide_assignments, guide_assignments_ctrl]
+
+    subsetting:
+      script: Organoid_PerturbSeq/scripts/CHOOSE/10_build_repo_demo.py
+      seed: 20261127
+      method: >-
+        Design-preserving, never unrestricted random subsampling. Pools are kept
+        whole or dropped whole, because the pool is the replicate unit. For a
+        retained target, cells are kept up to 30 per (pool, target), drawn at
+        random ONLY within that stratum. Control cells are kept up to 100 per
+        pool by the same rule. Two uninduced pools are retained as the wild-type
+        arm at a cap of 22. No biological replicate was dropped to hit a file
+        size: the cap is per stratum, so every pool is still represented.
+      validated_against_parent: >-
+        9 checks, 0 failures: barcodes are a subset of the parent, the gene set
+        is identical, X is bitwise identical, nnz matches, the total UMI count
+        matches under float64 accumulation, counts are integers, all 90 obs
+        columns are retained with identical values, and provenance survives.
+
+    storage_notes:
+      size_before_optimisation_bytes: 255264835
+      size_after_bytes: 26552291
+      what_changed: >-
+        No expression value was altered. (1) The 'lognorm' layer was dropped: it
+        is exactly log1p(counts/total*1e4), verified to 1.8e-15 against the
+        authors' values during conversion, so it is recomputable from X and the
+        example configs set normalized_layer: null. (2)
+        uns['choose']['extra_assays_json'] held the complete value arrays of the
+        Seurat module assays serialised as JSON TEXT - 201 MB of a 252 MB file,
+        and invisible to h5py's get_storage_size() because variable-length data
+        lives in the HDF5 global heap. Feature lists and value summaries are
+        kept; the raw dumps are not. This is why the earlier demo files were
+        301 MB and 613 MB. (3) Seurat auxiliary embeddings (X_css*, X_harmony*,
+        X_humap*, X_seurat, X_sumap) and the module assays were dropped;
+        X_pca/X_umap and the guide-assignment matrices were kept and cast to
+        float32. (4) Datasets were rewritten with fixed shapes, 1 Mi-element
+        chunks and gzip-9 + byte shuffle, which removes a 203 MB allocation hole
+        left by AnnData's resizable, early-allocated datasets.
+      no_genes_removed: true
+      no_cells_removed_for_size: >-
+        Cells were selected by the stated design rule only. All 33,850 genes and
+        all 90 obs columns are retained.
+
+    license:
+      data: CC-BY-4.0
+      verified_at: https://zenodo.org/records/8074791
+      verified_on: 2026-11-27
+      verified_how: >-
+        Read from the Zenodo record itself: "Creative Commons Attribution 4.0
+        International". The source file's MD5 on the record
+        (bff474c70ab5d387d23ca9ef3dab6ad3) matches the file this subset derives
+        from.
+      redistribution: >-
+        Permitted with attribution. This derived subset is redistributed under
+        the same terms; cite Li, Fleck, Martins-Costa et al., Nature 2023.
+
+    demonstrates:
+      - cell-type-specific perturbation effects across 15 annotated identities
+      - replicate-aware pseudobulk over 13 pools, including the untestable verdicts
+      - context-specific distance, PS score, PS split-half diagnostic and lochNESS
+      - cellular composition and differential abundance
+      - developmental trajectory on the 1,974 cells that carry deposited pseudotime
+      - cell-type-specific regulatory programs and the integrated atlas
+
+    does_not_support:
+      - individual organoid heterogeneity (no per-organoid identifier exists)
+      - clonal analysis or lineage tracing (no barcodes exist)
+      - non-cell-autonomous effects (no spatial or organoid-resolved sampling)
+      - >-
+        Statistical power comparable to the full dataset. Replicate-level tests
+        here are underpowered; read a negative replicate-level result as low
+        power, not as absence of effect.
+
+  - name: CHOOSE_organoid_demo
+    title: CHOOSE cerebral organoid screen - extended demonstration subset
+    role: >-
+      Same design as CHOOSE_mini with roughly twice the cells and all 19 pools,
+      for users who want the fuller replicate structure. Distributed as a
+      release asset rather than committed, because 50 MB in git history is a
+      cost every clone pays.
+    inherits_provenance_from: CHOOSE_demo
+
+    local_path: datasets/CHOOSE/demo/CHOOSE_organoid_demo.h5ad
+    tracked_in_git: false
+    release_asset: CHOOSE_organoid_demo.h5ad
+    bytes: 49604000
+    sha256: e69d7439577581d8e4c40e4086494c6f735d79019cbbbf42627ec38c4baef8a4
+    n_cells: 7705
+    n_genes: 33850
+    contents:
+      n_targets: 8
+      n_control_cells: 1363
+      n_cell_types: 15
+      n_pools: 19
+      n_batches: 4
+      cells_with_pseudotime: 3328
+    subsetting:
+      method: >-
+        As CHOOSE_mini, with a cap of 55 per (pool, target), all control cells
+        retained in full, and all 8 uninduced pools retained at a cap of 40.
+    storage_notes:
+      what_changed: as CHOOSE_mini
+    license:
+      data: CC-BY-4.0
+      redistribution: permitted with attribution
 
   - name: CHOOSE_demo
     title: CHOOSE cerebral organoid CRISPR knockout screen — demonstration subset

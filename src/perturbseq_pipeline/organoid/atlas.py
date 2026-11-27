@@ -45,6 +45,22 @@ STATUS_OK = "measured"
 STATUS_NOT_TESTABLE = "not testable"
 STATUS_DISABLED = "stage disabled"
 STATUS_MISSING = "not reported by the stage"
+STATUS_FAILED = "stage failed"
+
+#: Which stage owns each atlas column, so an absent value can say *why* it is
+#: absent instead of defaulting to "stage disabled".
+_COLUMN_STAGE = {
+    "transcriptional_magnitude": "cell_type",
+    "target_transcript_log2fc": "cell_type",
+    "n_de_genes_replicate_level": "replicate",
+    "energy_distance": "context_scores",
+    "mmd": "context_scores",
+    "ps_score": "context_scores",
+    "lochness": "context_scores",
+    "clr_difference": "organoid",
+    "pseudotime_shift": "trajectory",
+    "max_abs_program_response": "regulatory",
+}
 
 
 @dataclass
@@ -77,11 +93,38 @@ def _safe(frame: Optional[pd.DataFrame], *cols: str) -> Optional[pd.DataFrame]:
     return frame
 
 
+def _absent_reason(stage: Optional[str], stage_status: Optional[Dict[str, str]]) -> str:
+    """Why a dimension is absent — the distinction the atlas exists to preserve.
+
+    A stage that was switched off and a stage that ran and found nothing
+    testable are different facts, and recording both as "stage disabled" is
+    exactly the conflation this table is meant to prevent.
+    """
+    status = (stage_status or {}).get(stage) if stage else None
+    if status == "disabled":
+        return STATUS_DISABLED
+    if status == "skipped":
+        return STATUS_NOT_TESTABLE
+    if status == "failed":
+        return STATUS_FAILED
+    if status == "completed":
+        return STATUS_MISSING
+    return STATUS_DISABLED
+
+
 def _merge(base: pd.DataFrame, extra: Optional[pd.DataFrame], keys: List[str], label: str,
-           dimensions: List[dict]) -> pd.DataFrame:
-    """Left-join one dimension, recording whether it contributed."""
+           dimensions: List[dict], *, stage: Optional[str] = None,
+           stage_status: Optional[Dict[str, str]] = None) -> pd.DataFrame:
+    """Left-join one dimension, recording whether it contributed and why not."""
     if extra is None or extra.empty:
-        dimensions.append({"dimension": label, "contributed": False, "reason": STATUS_DISABLED, "n_rows": 0})
+        dimensions.append(
+            {
+                "dimension": label,
+                "contributed": False,
+                "reason": _absent_reason(stage, stage_status),
+                "n_rows": 0,
+            }
+        )
         return base
     merged = base.merge(extra, on=keys, how="left")
     n = int(extra.shape[0])
@@ -105,8 +148,15 @@ def build_atlas(
     program_activity: Optional[pd.DataFrame] = None,
     composition_per_unit: Optional[pd.DataFrame] = None,
     perturbation_meta: Optional[pd.DataFrame] = None,
+    stage_status: Optional[Dict[str, str]] = None,
 ) -> AtlasResults:
-    """Join every available dimension into the atlas."""
+    """Join every available dimension into the atlas.
+
+    ``stage_status`` maps a contributing stage name to the status the pipeline
+    gave it ("completed", "skipped", "disabled", "failed"). It is what lets an
+    absent dimension be recorded as *not testable* rather than *stage disabled*:
+    a stage that ran and found nothing testable is not a stage that was off.
+    """
     acfg = cfg.atlas
     out = AtlasResults()
     dimensions: List[dict] = []
@@ -140,12 +190,14 @@ def build_atlas(
                 "n_control": "n_control_cells",
             }
         )
-    base = _merge(base, ct, keys, "transcriptional (cell-type stage)", dimensions)
+    base = _merge(base, ct, keys, "transcriptional (cell-type stage)", dimensions,
+                  stage="cell_type", stage_status=stage_status)
 
     te = _safe(cell_type_target_expression, *keys, "log2fc")
     if te is not None:
         te = te[keys + ["log2fc"]].rename(columns={"log2fc": "target_transcript_log2fc"})
-    base = _merge(base, te, keys, "target transcript", dimensions)
+    base = _merge(base, te, keys, "target transcript", dimensions,
+                  stage="cell_type", stage_status=stage_status)
 
     # --- replicate-aware -----------------------------------------------------
     rep = _safe(replicate_results, *keys, "fdr")
@@ -162,14 +214,16 @@ def build_atlas(
         )
     else:
         agg = None
-    base = _merge(base, agg, keys, "replicate-aware DE", dimensions)
+    base = _merge(base, agg, keys, "replicate-aware DE", dimensions,
+                  stage="replicate", stage_status=stage_status)
 
     cmp_ = _safe(replicate_comparison, *keys, "verdict")
     if cmp_ is not None:
         cmp_ = cmp_[keys + ["verdict", "replicate_testable"]].rename(
             columns={"verdict": "reproducibility_verdict"}
         )
-    base = _merge(base, cmp_, keys, "reproducibility verdict", dimensions)
+    base = _merge(base, cmp_, keys, "reproducibility verdict", dimensions,
+                  stage="replicate", stage_status=stage_status)
 
     # --- phenotypic distance -------------------------------------------------
     dist = _safe(context_distance, *keys, "energy_distance")
@@ -178,13 +232,15 @@ def build_atlas(
         if "mmd" in dist.columns:
             cols.insert(-1, "mmd")
         dist = dist[cols].rename(columns={"fdr": "energy_distance_fdr"})
-    base = _merge(base, dist, keys, "energy distance / MMD", dimensions)
+    base = _merge(base, dist, keys, "energy distance / MMD", dimensions,
+                  stage="context_scores", stage_status=stage_status)
 
     ps = _safe(context_ps, *keys)
     if ps is not None:
         value_col = next((c for c in ("ps_score", "mean_ps", "ps") if c in ps.columns), None)
         ps = ps[keys + [value_col]].rename(columns={value_col: "ps_score"}) if value_col else None
-    base = _merge(base, ps, keys, "PS score", dimensions)
+    base = _merge(base, ps, keys, "PS score", dimensions,
+                  stage="context_scores", stage_status=stage_status)
 
     loch = _safe(context_lochness, *keys)
     if loch is not None:
@@ -193,7 +249,8 @@ def build_atlas(
             None,
         )
         loch = loch[keys + [value_col]].rename(columns={value_col: "lochness"}) if value_col else None
-    base = _merge(base, loch, keys, "lochNESS", dimensions)
+    base = _merge(base, loch, keys, "lochNESS", dimensions,
+                  stage="context_scores", stage_status=stage_status)
 
     # --- compositional -------------------------------------------------------
     ab = _safe(abundance, *keys, "clr_difference")
@@ -201,7 +258,8 @@ def build_atlas(
         ab = ab[keys + ["clr_difference", "fdr_per_unit", "fdr_cmh", "n_units_paired", "testable"]].rename(
             columns={"testable": "abundance_testable"}
         )
-    base = _merge(base, ab, keys, "differential abundance", dimensions)
+    base = _merge(base, ab, keys, "differential abundance", dimensions,
+                  stage="organoid", stage_status=stage_status)
 
     # --- developmental -------------------------------------------------------
     traj = _safe(trajectory_shifts, "target_gene", "median_shift")
@@ -219,7 +277,12 @@ def build_atlas(
         )
     else:
         dimensions.append(
-            {"dimension": "developmental shift", "contributed": False, "reason": STATUS_DISABLED, "n_rows": 0}
+            {
+                "dimension": "developmental shift",
+                "contributed": False,
+                "reason": _absent_reason("trajectory", stage_status),
+                "n_rows": 0,
+            }
         )
 
     # --- regulatory ----------------------------------------------------------
@@ -233,7 +296,8 @@ def build_atlas(
             )
             .reset_index()
         )
-    base = _merge(base, prog, keys, "regulatory programs", dimensions)
+    base = _merge(base, prog, keys, "regulatory programs", dimensions,
+                  stage="regulatory", stage_status=stage_status)
 
     # --- explicit missingness ------------------------------------------------
     numeric_dims = [
@@ -252,7 +316,7 @@ def build_atlas(
         status_col = f"{col}_status"
         if col not in base.columns:
             base[col] = np.nan
-            base[status_col] = STATUS_DISABLED
+            base[status_col] = _absent_reason(_COLUMN_STAGE.get(col), stage_status)
         else:
             base[status_col] = np.where(base[col].notna(), STATUS_OK, STATUS_MISSING)
     # A contrast the replicate stage declared untestable is 'not testable',
