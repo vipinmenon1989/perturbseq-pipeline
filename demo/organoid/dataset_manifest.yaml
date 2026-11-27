@@ -1,0 +1,186 @@
+# Organoid demonstration datasets.
+#
+# This manifest records provenance, not just paths: everything needed to decide
+# whether a result from one of these files can be trusted, and what it cannot
+# support. Read it before using a dataset, and update it if a file is replaced.
+#
+# The H5AD files are NOT tracked in git (.gitignore excludes *.h5ad). Point
+# `local_path` at an existing copy, or use fetch_organoid_data.py once an
+# approved hosting location exists. No download URL is invented here.
+
+schema_version: 1
+
+datasets:
+
+  - name: CHOOSE_demo
+    title: CHOOSE cerebral organoid CRISPR knockout screen — demonstration subset
+    role: >-
+      Scientific demonstration and PR review. Preserves the full replicate
+      structure of the parent dataset at a third of the size.
+
+    # --- provenance ---------------------------------------------------------
+    publication:
+      citation: >-
+        Li C.*, Fleck J.S.*, Martins-Costa C. et al. "Single-cell brain organoid
+        screening identifies developmental defects in autism." Nature 621(7978), 2023.
+      doi: 10.1038/s41586-023-06473-y
+      pmid: "37704762"
+      pmcid: PMC10499611
+      note: >-
+        A correction exists (Nature 623(7989):E20, DOI 10.1038/s41586-023-06836-5);
+        its content has not been reviewed here.
+    accession:
+      processed_data: 10.5281/zenodo.8074791
+      processed_data_concept_doi: 10.5281/zenodo.7083557
+      raw_data:
+        - E-MTAB-13148   # scRNA-seq + gRNA amplicon (ArrayExpress)
+        - E-MTAB-13140   # bulk gDNA amplicon
+        - E-MTAB-13144   # multiome
+      controlled_access:
+        - EGAS00001007381   # patient genotypes; not used
+      note: No GEO accession exists for this study.
+    source_file:
+      name: CHOOSE_full_dataset_srt.rds
+      bytes: 7396216258
+      md5: bff474c70ab5d387d23ca9ef3dab6ad3
+      zenodo_record: "8074791"
+    license:
+      data: CC-BY-4.0
+      redistribution: >-
+        Permitted with attribution. Derived files may be shared under the same
+        terms with credit to the original authors.
+      analysis_code: >-
+        github.com/quadbio/ASD_CHOOSE has no LICENSE file (all rights reserved);
+        none of it is copied into this repository.
+
+    # --- conversion ---------------------------------------------------------
+    conversion:
+      performed_by: Organoid_PerturbSeq/scripts/CHOOSE/
+      method: >-
+        Seurat RDS -> typed HDF5 intermediate (R) -> AnnData (Python). No
+        UpdateSeuratObject, no recomputation, no densification.
+      validation: >-
+        116 integrity checks against statistics recomputed independently from
+        the original RDS; 0 failures. See validation/03_conversion_validation.md.
+      subset_strategy: >-
+        Design-preserving: pools kept whole, only pools carrying matched
+        controls used for the induced arm, a cap applied per (pool, target) with
+        random draw only within that stratum, all control cells kept, uninduced
+        pools retained. No unrestricted random subsampling.
+
+    # --- what is in the file ------------------------------------------------
+    local_path: datasets/CHOOSE/demo/CHOOSE_demo.h5ad
+    download_url: null        # none; do not invent one
+    bytes: 613061675
+    n_cells: 16967
+    n_genes: 33850
+    x_layer: raw integer UMI counts (float32)
+    layers:
+      lognorm: >-
+        The authors' LogNormalize values; verified equal to
+        log1p(counts/total*1e4) before being carried over.
+
+    perturbation_technology:
+      system: CHOOSE — 4-OHT-inducible eCas9 knockout in H9 hESC
+      modality: CRISPR knockout (frameshift), NOT CRISPRi
+      guide_design: >-
+        Dual-sgRNA cassette (U6-sgRNA1-H1-sgRNA2), both guides against the same
+        gene, in a CROP-seq-style lentiviral 3' LTR.
+      readout: >-
+        Targeted hemi-nested emulsion PCR amplicon off the 10x cDNA, not 10x
+        guide capture. One target-gene label per cell; multiplets discarded by
+        the authors.
+
+    control_definition:
+      non_targeting_label: Control2
+      warning: >-
+        The pipeline's default ntc_patterns do NOT match 'Control2'. Without the
+        dataset-specific pattern every control cell is silently classified as a
+        targeting perturbation and the run still produces a complete report.
+      wild_type_arm: >-
+        Cells from eCas9-uninduced pools. These are biologically wild-type but
+        still carry a guide label; obs['std_ecas9_induction'] separates them.
+      distinct_populations: >-
+        Targeting knockouts, non-targeting controls, uninduced (wild-type) and
+        guide-unassigned cells are four different things and are kept apart in
+        obs['std_condition']. They are never treated as equivalent.
+
+    experimental_design:
+      unit: organoid pool (one 10x library = 3-7 co-dissociated organoids)
+      n_pools_in_this_subset: 13
+      n_batches_in_this_subset: 3
+      mosaic: >-
+        Yes. ~2.5% infection and partial Cre induction; ~22% mutant cells at day
+        120. Wild-type cells are present in every organoid.
+      age: day 120 (4 months)
+      replicate_unit: >-
+        The pool. 11 induced pools carry matched non-targeting controls, which
+        is the ceiling on paired replicate analysis.
+
+    known_limitations:
+      - >-
+        NO individual organoid identifiers. Organoids were pooled before
+        dissociation and no hashing was used. A pool must never be substituted
+        for an organoid.
+      - NO clone barcodes; clonal expansion and bottleneck analysis are impossible.
+      - NO per-sgRNA identity, guide UMI counts or guide count matrix.
+      - NO per-cell measurement of editing status; induction was partial by design.
+      - >-
+        Pseudotime is deposited for batch-1 cells only and cannot be recomputed
+        (spliced/unspliced counts were not deposited).
+      - >-
+        Pool-to-pool concordance of per-perturbation composition is near zero in
+        the parent dataset, so replicate-level analyses are genuinely
+        underpowered; a negative result means low power, not absence of effect.
+      - >-
+        Reduced target mRNA is NOT a criterion of successful knockout here;
+        three targets show significantly increased own-transcript levels.
+
+    expected_obs_columns:
+      - std_guide_label
+      - std_target_gene
+      - std_guide_class
+      - std_condition
+      - std_ecas9_induction
+      - std_pool
+      - std_batch
+      - std_cell_type
+      - std_organoid_id     # constant 'not_recoverable', deliberately
+      - lineage
+      - state
+      - pseudotime          # batch 1 only
+
+  - name: CHOOSE_small
+    title: CHOOSE cerebral organoid screen — small development subset
+    role: >-
+      Rapid software development and tests. NOT a scientific dataset: 4 induced
+      pools and 6 targets. Statements about statistical power must not be
+      derived from it.
+    inherits_provenance_from: CHOOSE_demo
+    local_path: datasets/CHOOSE/demo/CHOOSE_small.h5ad
+    download_url: null
+    bytes: 301169554
+    n_cells: 4250
+    n_genes: 33850
+    known_limitations:
+      - All CHOOSE_demo limitations apply.
+      - Too few pools and targets for any inferential claim.
+
+  - name: synthetic_heterogeneous
+    title: Synthetic heterogeneous Perturb-seq fixture
+    role: >-
+      Offline ground-truth validation. Runs with no network access and no
+      external data; generated deterministically from a seed.
+    generator: tests/make_synthetic_heterogeneous.py
+    local_path: null          # generated on demand, never stored
+    license: part of this repository
+    ground_truth:
+      - global effect across all identities
+      - effect confined to one identity
+      - null perturbation
+      - composition change without an expression change
+      - configurable replicate heterogeneity and batch structure
+    known_limitations:
+      - >-
+        Synthetic validation is not biological validation. It shows a method
+        recovers what was planted; it says nothing about real biology.

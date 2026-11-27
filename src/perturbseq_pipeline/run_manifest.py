@@ -59,6 +59,7 @@ STAGES: List[tuple] = [
     ("organoid", "Organoid composition and heterogeneity"),
     ("trajectory", "Developmental trajectory"),
     ("regulatory", "Cell-type-specific regulatory programs"),
+    ("atlas", "Integrated perturbation atlas"),
     ("outputs", "Output writing"),
     ("report", "Report"),
 ]
@@ -80,6 +81,7 @@ OPTIONAL_MODULES = (
     "organoid",
     "trajectory",
     "regulatory",
+    "atlas",
 )
 
 

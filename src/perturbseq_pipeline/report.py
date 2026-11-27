@@ -25,6 +25,7 @@ from .config import Config
 from .perturbation import CONTROL_LABELS, CONTROL_LABELS_MEMBERSHIP, PerturbationResults
 from .cell_type.plots import SECTION_CELL_TYPE
 from .cell_type.context_plots import SECTION_CONTEXT
+from .organoid.atlas_plots import SECTION_ATLAS
 from .organoid.development_plots import SECTION_DEVELOPMENT
 from .organoid.plots import SECTION_ORGANOID
 from .cell_type.replicate_plots import SECTION_REPLICATE
@@ -90,6 +91,8 @@ class ReportInputs:
     organoid: object = None
     #: Trajectory / regulatory stage result, when it ran.
     development: object = None
+    #: Integrated atlas stage result, when it ran.
+    atlas: object = None
 
 
 def regression_ran(tables: Dict[str, pd.DataFrame]) -> bool:
@@ -188,6 +191,7 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
         "context_scores": reg.by_section(SECTION_CONTEXT),
         "organoid": reg.by_section(SECTION_ORGANOID),
         "development": reg.by_section(SECTION_DEVELOPMENT),
+        "atlas": reg.by_section(SECTION_ATLAS),
     }
     extras = reg.extras(SECTION_PER_GENE)
     enrich_extras = reg.extras(SECTION_ENRICH_PER_TARGET)
@@ -258,6 +262,9 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
             "regulatory_program_activity",
             "regulatory_program_conservation",
             "regulatory_communication_exploratory",
+            "atlas_by_target",
+            "atlas_by_cell_type",
+            "atlas_dimensions",
         )
     }
     tables_html["module_status"] = _df_to_html(inputs.module_status, 50)
@@ -547,6 +554,20 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
             "notes": list(dev_stage.notes),
             "has_communication": "regulatory_communication_exploratory" in inputs.tables,
         }
+    atlas_stage_obj = inputs.atlas
+    atlas_ctx = None
+    if atlas_stage_obj is not None and getattr(atlas_stage_obj, "ran", False):
+        atlas_res = atlas_stage_obj.results
+        dims = atlas_res.dimensions
+        atlas_ctx = {
+            "n_rows": int(len(atlas_res.by_cell_type)),
+            "n_targets": int(len(atlas_res.by_target)),
+            "n_dimensions": int(dims["contributed"].sum()) if not dims.empty else 0,
+            "n_dimensions_total": int(len(dims)),
+            "has_features": not atlas_res.features.empty,
+            "has_unit_support": not atlas_res.unit_support.empty,
+            "notes": list(atlas_stage_obj.notes),
+        }
     html = template.render(
         title=cfg.report.title,
         run_name=cfg.run.name,
@@ -597,6 +618,7 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
         context_scores=context_ctx,
         organoid=organoid_ctx,
         development=development_ctx,
+        atlas=atlas_ctx,
         distance_space=distance_space_ctx,
         distance_space_extras=distance_space_extras,
         distance_space_extra_names=[f"{r.name}.{cfg.report.figure_format}" for r in distance_space_extras],

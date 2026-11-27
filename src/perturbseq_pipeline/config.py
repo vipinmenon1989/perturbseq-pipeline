@@ -1010,6 +1010,27 @@ class RegulatoryConfig:
 
 
 # ===========================================================================
+# Integrated perturbation atlas (--organoid)
+# ===========================================================================
+
+
+@dataclass
+class AtlasConfig:
+    """Integrated multidimensional perturbation atlas.
+
+    Joins the dimensions the earlier stages produced. Deliberately produces no
+    composite score, and never encodes a missing measurement as zero.
+    """
+
+    enabled: bool = False
+    #: Also write the numeric feature matrix for downstream modelling.
+    write_feature_matrix: bool = True
+    #: Write the experimental-unit support table (for leakage-free splits).
+    write_unit_support: bool = True
+    top_n_report: int = 25
+
+
+# ===========================================================================
 # Visualization options
 # ===========================================================================
 
@@ -1555,6 +1576,8 @@ class Config:
     trajectory: TrajectoryConfig = field(default_factory=TrajectoryConfig)
     #: Cell-type-specific regulatory programs. Disabled by default.
     regulatory: RegulatoryConfig = field(default_factory=RegulatoryConfig)
+    #: Integrated perturbation atlas. Disabled by default.
+    atlas: AtlasConfig = field(default_factory=AtlasConfig)
     visualization: VisualizationConfig = field(default_factory=VisualizationConfig)
     # Central scaling policy.
     scaling: ScalingConfig = field(default_factory=ScalingConfig)

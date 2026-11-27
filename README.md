@@ -219,8 +219,11 @@ perturbseq-pipeline run -c config.yaml --organoid      # + organoid analyses (in
 | Context-specific PS / lochNESS / distance (`context_scores.enabled`) | – | yes | yes |
 | Cellular composition and differential abundance | – | – | yes |
 | Compositional vs transcriptional phenotype | – | – | yes |
+| Developmental trajectory (`trajectory.enabled`) | – | – | yes |
+| Cell-type-specific regulatory programs (`regulatory.enabled`) | – | – | yes |
+| Integrated perturbation atlas (`atlas.enabled`) | – | – | yes |
 | Required extra metadata | none | a cell-identity source | identity source + experimental-unit column |
-| Documentation | this README | [`docs/cell_type_analysis.md`](docs/cell_type_analysis.md), [`docs/replicate_analysis.md`](docs/replicate_analysis.md), [`docs/context_scores.md`](docs/context_scores.md) | all of those plus [`docs/organoid_analysis.md`](docs/organoid_analysis.md) |
+| Documentation | this README | [`cell_type_analysis`](docs/cell_type_analysis.md), [`replicate_analysis`](docs/replicate_analysis.md), [`context_scores`](docs/context_scores.md) | all of those plus [`organoid_analysis`](docs/organoid_analysis.md), [`trajectory_and_programs`](docs/trajectory_and_programs.md), [`atlas`](docs/atlas.md) |
 
 `--organoid` subsumes `--cell-type`; passing both is the same as `--organoid`.
 Both flags only ever switch modes *on*, and both are reflected in the resolved
@@ -233,11 +236,28 @@ cell_type:
     column: cell_type     # the identity source; never inferred from clusters
 ```
 
-**What these modes do not do.** Cell-level p-values in the cell-type section are
-exploratory: cells within an identity are not independent replicates. Individual
-organoid heterogeneity requires genuine per-organoid identifiers, and lineage
-tracing requires genuine lineage information — neither is ever substituted with
-a pool identifier or with pseudotime.
+**What these modes do not do.**
+
+- Cell-level p-values are exploratory: cells within an identity are not
+  independent replicates. Replicate-level inference is reported separately, and
+  a contrast that was never testable is labelled as such rather than as a
+  negative result.
+- **Individual organoid heterogeneity requires genuine per-organoid
+  identifiers.** Where organoids were pooled before dissociation the analysis is
+  refused; a pool identifier is never substituted for an organoid.
+- **Lineage tracing requires genuine lineage information.** Neither a
+  transcriptional "lineage" annotation nor pseudotime is a traced lineage.
+- Clonal analysis requires clone barcodes; ligand-receptor output is exploratory
+  co-expression, not communication.
+- A CRISPR knockout need not reduce its own transcript, so transcript depletion
+  is never used as a validity criterion.
+
+Each refusal appears in `organoid_feasibility.csv` with the missing requirement
+named, and in the report.
+
+**Demonstration data.** [`demo/organoid/`](demo/organoid/) holds a manifest with
+full provenance, a fetch script, and a synthetic fixture that runs offline.
+Walkthrough: [`notebooks/demo_organoid_pipeline.ipynb`](notebooks/demo_organoid_pipeline.ipynb).
 
 ---
 

@@ -92,6 +92,7 @@
   {% if context_scores %}<a href="#context_scores">13. Context scores</a>{% endif %}
   {% if organoid %}<a href="#organoid">14. Organoid</a>{% endif %}
   {% if development %}<a href="#development">15. Development</a>{% endif %}
+  {% if atlas %}<a href="#atlas">16. Atlas</a>{% endif %}
   <a href="#provenance">Provenance</a>
   <a href="#outputs">Outputs</a>
 </p>
@@ -942,6 +943,47 @@ in <code>tables/pair_perturbation_by_target.csv</code>; per-target ECDFs in <cod
 </p>
 <div class="scroll">{{ tables.regulatory_communication_exploratory }}</div>
 {% endif %}
+{% endif %}
+
+<!-- ===================== 16. Integrated atlas ===================== -->
+{% if atlas %}
+<h2 id="atlas">16. Integrated perturbation atlas</h2>
+<p class="lede">
+  Every dimension measured for each perturbation, joined into one table so a perturbation can be read
+  across all of them at once.
+</p>
+
+<div class="cards">
+  <div class="card"><div class="v">{{ atlas.n_targets }}</div><div class="k">Perturbations</div></div>
+  <div class="card"><div class="v">{{ atlas.n_rows }}</div><div class="k">Target × cell-type rows</div></div>
+  <div class="card"><div class="v">{{ atlas.n_dimensions }}/{{ atlas.n_dimensions_total }}</div><div class="k">Dimensions contributing</div></div>
+  <div class="card"><div class="v">{% if atlas.has_features %}yes{% else %}no{% endif %}</div><div class="k">ML feature matrix</div></div>
+</div>
+
+<div class="warn">
+  <b>How to read the atlas</b>
+  <ul>
+    <li><b>No composite score.</b> The dimensions measure different things in different units; they
+        are reported separately and z-scored within themselves for display only.</li>
+    <li><b>Missing is not zero.</b> A value that could not be computed is blank, with a companion
+        <code>*_status</code> column saying whether it was not testable, disabled, or unreported.
+        A measurement never made is never written as zero.</li>
+    {% if atlas.has_unit_support %}
+    <li>Group by <code>experimental_unit</code> (see <code>atlas_unit_support.csv</code>) when
+        splitting these data for modelling. Splitting by cell leaks.</li>
+    {% endif %}
+    {% for n in atlas.notes %}<li>{{ n }}</li>{% endfor %}
+  </ul>
+</div>
+
+<h3>16.1 Phenotype across dimensions</h3>
+{% for f in figures.atlas %}{{ render_figure(f) }}{% endfor %}
+
+<h3>16.2 Perturbation profiles</h3>
+<div class="scroll">{{ tables.atlas_by_target }}</div>
+
+<h3>16.3 Dimension coverage</h3>
+<div class="scroll">{{ tables.atlas_dimensions }}</div>
 {% endif %}
 
 <!-- ===================== Provenance & module status ===================== -->

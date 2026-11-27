@@ -1280,6 +1280,51 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
     if not cfg.regulatory.enabled:
         status.mark("regulatory", STATUS_DISABLED, "regulatory.enabled: false", enabled=False)
     # =====================================================================
+    # Stage 12g: integrated perturbation atlas
+    # =====================================================================
+    atlas_stage = None
+    if cfg.atlas.enabled:
+        from .organoid.atlas_workflow import run_atlas_stage, write_atlas_artifacts
+
+        status.start("atlas")
+        logger.info("=== Stage 12g: integrated perturbation atlas ===")
+        try:
+            atlas_stage = run_atlas_stage(
+                cfg,
+                registry,
+                cell_type_stage=cell_type_stage,
+                replicate_stage=replicate_stage,
+                context_stage=context_stage,
+                organoid_stage=organoid_stage,
+                development_stage=development_stage,
+                perturbation_meta=meta_table,
+            )
+        except Exception as exc:
+            logger.error("Atlas stage failed: %s", exc)
+            warnings.append(f"Integrated atlas failed: {exc}")
+            status.mark("atlas", STATUS_FAILED, str(exc))
+        else:
+            for name, table in atlas_stage.tables.items():
+                if table is not None and not table.empty:
+                    _write_table(name, table, tabledir, table_paths)
+                    _table_for_report(
+                        tables,
+                        name,
+                        table,
+                        large_mode=large_mode,
+                        max_rows_large=cfg.scaling.report_preview_rows,
+                    )
+            warnings.extend(atlas_stage.notes)
+            write_atlas_artifacts(atlas_stage, tabledir, cfg)
+            status.mark(
+                "atlas",
+                STATUS_COMPLETED if atlas_stage.status == "completed" else STATUS_SKIPPED,
+                atlas_stage.status_note,
+            )
+        _collect("atlas", cfg=cfg, large_mode=large_mode)
+    else:
+        status.mark("atlas", STATUS_DISABLED, "atlas.enabled: false", enabled=False)
+    # =====================================================================
     logger.info("=== Stage 13/14: writing outputs ===")
     status.start("outputs")
     manifest = registry.manifest()
@@ -1375,6 +1420,7 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
         context_scores=context_stage,
         organoid=organoid_stage,
         development=development_stage,
+        atlas=atlas_stage,
         tables=tables,
         warnings=warnings,
         summary_cards=summary_cards,

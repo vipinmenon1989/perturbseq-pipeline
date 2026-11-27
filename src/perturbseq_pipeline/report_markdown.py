@@ -684,6 +684,29 @@ def write_markdown_report(inputs: ReportInputs, path: Path) -> Path:
                 T("regulatory_communication_exploratory", 30),
                 "",
             ]
+    # ---- integrated atlas ------------------------------------------------------------------------
+    atlas_stage_obj = getattr(inputs, "atlas", None)
+    if atlas_stage_obj is not None and getattr(atlas_stage_obj, "ran", False):
+        res = atlas_stage_obj.results
+        dims = res.dimensions
+        L += [
+            H("Integrated perturbation atlas"),
+            "",
+            "Every measured dimension joined into one table per (target, cell type).",
+            "",
+            f"- {len(res.by_target)} perturbations, {len(res.by_cell_type)} target x cell-type rows",
+            f"- {int(dims['contributed'].sum()) if not dims.empty else 0} of {len(dims)} dimensions contributed",
+            "",
+            "**No composite score is produced**: the dimensions measure different things. **Missing is "
+            "not zero**: an unmeasured value is NaN with a `*_status` column saying why.",
+            "",
+        ]
+        if atlas_stage_obj.notes:
+            L += [f"- {n}" for n in atlas_stage_obj.notes] + [""]
+        L += _figs(reg, "atlas", run_dir)
+        L += ["", T("atlas_by_target", 50), ""]
+        if "atlas_dimensions" in tables:
+            L += ["Dimension coverage:", "", T("atlas_dimensions", 20), ""]
     # ---- reproducibility --------------------------------------------------------------------------
     L += (
         ["## Outputs and reproducibility", ""]

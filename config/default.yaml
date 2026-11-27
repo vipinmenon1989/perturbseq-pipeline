@@ -458,6 +458,11 @@ regulatory:
   communication: false
   ligand_receptor_pairs: []
   top_n_report: 12
+atlas:
+  enabled: false
+  write_feature_matrix: true
+  write_unit_support: true
+  top_n_report: 25
 visualization:
   perturbation_atlas: true
   ps_distance_map: true
