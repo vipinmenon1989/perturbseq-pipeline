@@ -24,6 +24,7 @@ from . import __version__
 from .config import Config
 from .perturbation import CONTROL_LABELS, CONTROL_LABELS_MEMBERSHIP, PerturbationResults
 from .cell_type.plots import SECTION_CELL_TYPE
+from .cell_type.context_plots import SECTION_CONTEXT
 from .cell_type.replicate_plots import SECTION_REPLICATE
 from .plots import (
     SECTION_CLUSTERING,
@@ -81,6 +82,8 @@ class ReportInputs:
     cell_type: object = None
     #: Replicate-aware stage result, when it ran.
     replicate: object = None
+    #: Context-specific scoring stage result, when it ran.
+    context_scores: object = None
 
 
 def regression_ran(tables: Dict[str, pd.DataFrame]) -> bool:
@@ -176,6 +179,7 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
         "distance_space": reg.by_section(SECTION_DISTANCE_SPACE),
         "cell_type": reg.by_section(SECTION_CELL_TYPE),
         "replicate": reg.by_section(SECTION_REPLICATE),
+        "context_scores": reg.by_section(SECTION_CONTEXT),
     }
     extras = reg.extras(SECTION_PER_GENE)
     enrich_extras = reg.extras(SECTION_ENRICH_PER_TARGET)
@@ -228,6 +232,12 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
             "replicate_vs_cell_level",
             "replicate_confounding",
             "replicate_leave_one_out",
+            "context_distance",
+            "context_cross_comparison",
+            "context_calibration",
+            "context_ps_score",
+            "context_lochness",
+            "context_phenotype_modules",
         )
     }
     tables_html["module_status"] = _df_to_html(inputs.module_status, 50)
@@ -471,6 +481,23 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
                 else "n/a"
             ),
         }
+    ctx_stage = inputs.context_scores
+    context_ctx = None
+    if ctx_stage is not None and getattr(ctx_stage, "ran", False):
+        # Deliberately not named `res`: that name holds inputs.perturbation for
+        # the whole function and is read again further down.
+        ctx_res = ctx_stage.results
+        context_ctx = {
+            "n_contexts": int(ctx_res.distance["cell_type"].nunique()) if not ctx_res.distance.empty else 0,
+            "n_tests": int(len(ctx_res.distance)),
+            "representation": (
+                str(ctx_res.distance["representation"].iloc[0]) if not ctx_res.distance.empty else ""
+            ),
+            "null_type": str(ctx_res.distance["null_type"].iloc[0]) if not ctx_res.distance.empty else "",
+            "has_ps": not ctx_res.ps.empty,
+            "has_lochness": not ctx_res.lochness.empty,
+            "notes": list(ctx_stage.notes),
+        }
     html = template.render(
         title=cfg.report.title,
         run_name=cfg.run.name,
@@ -518,6 +545,7 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
         distance_dir=str(reg.figdir / SECTION_DISTANCE),
         cell_type=cell_type_ctx,
         replicate=replicate_ctx,
+        context_scores=context_ctx,
         distance_space=distance_space_ctx,
         distance_space_extras=distance_space_extras,
         distance_space_extra_names=[f"{r.name}.{cfg.report.figure_format}" for r in distance_space_extras],

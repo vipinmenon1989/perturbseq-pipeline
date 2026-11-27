@@ -595,6 +595,29 @@ def write_markdown_report(inputs: ReportInputs, path: Path) -> Path:
                 T("replicate_vs_cell_level", 40),
                 "",
             ]
+    # ---- context-specific scoring --------------------------------------------------------------
+    ctx_stage = getattr(inputs, "context_scores", None)
+    if ctx_stage is not None and getattr(ctx_stage, "ran", False):
+        res = ctx_stage.results
+        L += [
+            H("Context-specific perturbation scoring"),
+            "",
+            "PS score, lochNESS, energy distance and MMD computed **within each cellular identity** "
+            "against that identity's own control cells, reusing the existing implementations.",
+            "",
+            f"- identities scored: {res.distance['cell_type'].nunique() if not res.distance.empty else 0}; "
+            f"{len(res.distance)} target x identity tests",
+            f"- shared coordinate space: `{res.distance['representation'].iloc[0] if not res.distance.empty else 'n/a'}` "
+            "(so magnitudes are comparable across identities)",
+            f"- permutation null: {res.distance['null_type'].iloc[0] if not res.distance.empty else 'n/a'}",
+            "",
+        ]
+        if ctx_stage.notes:
+            L += ["Scope and calibration:", ""] + [f"- {n}" for n in ctx_stage.notes] + [""]
+        L += _figs(reg, "context_scores", run_dir)
+        L += ["", T("context_distance", 60), ""]
+        if "context_cross_comparison" in tables:
+            L += ["Global versus context-specific response:", "", T("context_cross_comparison", 40), ""]
     # ---- reproducibility --------------------------------------------------------------------------
     L += (
         ["## Outputs and reproducibility", ""]

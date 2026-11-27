@@ -844,6 +844,47 @@ class ReplicateConfig:
 
 
 # ===========================================================================
+# Context-specific scoring (--cell-type / --organoid)
+# ===========================================================================
+
+
+@dataclass
+class ContextScoresConfig:
+    """Cell-type-specific PS score, lochNESS, energy distance and MMD.
+
+    These reuse the existing implementations unchanged; only the populations
+    handed to them are context-restricted.
+    """
+
+    enabled: bool = False
+    #: Shared coordinate system. Every context is measured in the SAME space so
+    #: that per-context magnitudes are comparable; independently fitted
+    #: embeddings are not.
+    representation: str = "X_pca"
+    min_cells: int = 30
+    min_control_cells: int = 30
+    max_cells_per_target: int = 2000
+    max_control_cells: int = 5000
+    n_permutations: int = 200
+    random_seed: int = 123
+    compute_mmd: bool = True
+    #: Sub-analyses, each independently switchable.
+    distance: bool = True
+    ps_score: bool = False
+    lochness: bool = False
+    #: Minimum cells before lochNESS is attempted inside one context.
+    min_cells_for_lochness: int = 200
+    #: Report a cross-fitted PS score (signature and scoring on disjoint cells)
+    #: alongside the in-sample one, to expose the circularity.
+    ps_cross_fit: bool = False
+    #: Phenotype clustering within each context.
+    phenotype_modules: bool = True
+    n_phenotype_modules: int = 4
+    linkage_method: str = "average"
+    top_n_report: int = 12
+
+
+# ===========================================================================
 # Visualization options
 # ===========================================================================
 
@@ -1381,6 +1422,8 @@ class Config:
     cell_type: CellTypeConfig = field(default_factory=CellTypeConfig)
     #: Replicate-aware pseudobulk analysis. Disabled by default.
     replicate: ReplicateConfig = field(default_factory=ReplicateConfig)
+    #: Context-specific PS / lochNESS / distance scoring. Disabled by default.
+    context_scores: ContextScoresConfig = field(default_factory=ContextScoresConfig)
     visualization: VisualizationConfig = field(default_factory=VisualizationConfig)
     # Central scaling policy.
     scaling: ScalingConfig = field(default_factory=ScalingConfig)

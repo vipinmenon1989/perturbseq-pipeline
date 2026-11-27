@@ -1134,6 +1134,47 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
     # =====================================================================
     # Stage 13: write outputs
     # =====================================================================
+    # Stage 12d: context-specific scoring (PS / lochNESS / distance per identity)
+    # =====================================================================
+    context_stage = None
+    if cfg.context_scores.enabled:
+        from .cell_type.context_workflow import run_context_score_stage
+
+        status.start("context_scores")
+        logger.info("=== Stage 12d: context-specific perturbation scoring ===")
+        try:
+            context_stage = run_context_score_stage(
+                expr,
+                cfg,
+                registry,
+                ctx=cell_type_stage.context if cell_type_stage is not None else None,
+                units=cell_type_stage.units if cell_type_stage is not None else None,
+            )
+        except Exception as exc:
+            logger.error("Context-specific scoring failed: %s", exc)
+            warnings.append(f"Context-specific scoring failed: {exc}")
+            status.mark("context_scores", STATUS_FAILED, str(exc))
+        else:
+            for name, table in context_stage.tables.items():
+                if table is not None and not table.empty:
+                    _write_table(name, table, tabledir, table_paths)
+                    _table_for_report(
+                        tables,
+                        name,
+                        table,
+                        large_mode=large_mode,
+                        max_rows_large=cfg.scaling.report_preview_rows,
+                    )
+            warnings.extend(context_stage.notes)
+            status.mark(
+                "context_scores",
+                STATUS_COMPLETED if context_stage.status == "completed" else STATUS_SKIPPED,
+                context_stage.status_note,
+            )
+        _collect("context scoring", cfg=cfg, large_mode=large_mode)
+    else:
+        status.mark("context_scores", STATUS_DISABLED, "context_scores.enabled: false", enabled=False)
+    # =====================================================================
     logger.info("=== Stage 13/14: writing outputs ===")
     status.start("outputs")
     manifest = registry.manifest()
@@ -1226,6 +1267,7 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
         meta_table=meta_table,
         cell_type=cell_type_stage,
         replicate=replicate_stage,
+        context_scores=context_stage,
         tables=tables,
         warnings=warnings,
         summary_cards=summary_cards,

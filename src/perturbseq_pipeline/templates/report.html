@@ -89,6 +89,7 @@
   {% if distance_space %}<a href="#distance_space">9. Distance space</a>{% endif %}
   {% if cell_type %}<a href="#cell_type">11. Cell types</a>{% endif %}
   {% if replicate %}<a href="#replicate">12. Replicates</a>{% endif %}
+  {% if context_scores %}<a href="#context_scores">13. Context scores</a>{% endif %}
   <a href="#provenance">Provenance</a>
   <a href="#outputs">Outputs</a>
 </p>
@@ -787,6 +788,50 @@ in <code>tables/pair_perturbation_by_target.csv</code>; per-target ECDFs in <cod
   A contrast significant across cells but not across units is not a reproducible finding.
 </p>
 <div class="scroll">{{ tables.replicate_vs_cell_level }}</div>
+{% endif %}
+{% endif %}
+
+<!-- ===================== 13. Context-specific scoring ===================== -->
+{% if context_scores %}
+<h2 id="context_scores">13. Context-specific perturbation scoring</h2>
+<p class="lede">
+  How strongly does each perturbation alter transcriptional state <b>within</b> each cellular identity?
+  The existing PS score, lochNESS, energy-distance and MMD implementations are reused unchanged; only the
+  populations handed to them are restricted to one identity and its own matched controls.
+</p>
+
+<div class="cards">
+  <div class="card"><div class="v">{{ context_scores.n_contexts }}</div><div class="k">Identities scored</div></div>
+  <div class="card"><div class="v">{{ context_scores.n_tests }}</div><div class="k">Target × identity tests</div></div>
+  <div class="card"><div class="v">{{ context_scores.representation }}</div><div class="k">Shared space</div></div>
+  <div class="card"><div class="v">{{ context_scores.null_type }}</div><div class="k">Permutation null</div></div>
+</div>
+
+<div class="warn">
+  <b>Reading these scores</b>
+  <ul>
+    <li>Magnitudes are comparable across identities because every context is measured in the same
+        <code>{{ context_scores.representation }}</code> space. Independently fitted embeddings would not be.</li>
+    <li>PS scores come from different reference populations per identity and are <b>not</b> on a common
+        scale; compare them by rank, and check the calibration table for the reference behind each one.</li>
+    {% for n in context_scores.notes %}<li>{{ n }}</li>{% endfor %}
+  </ul>
+</div>
+
+<h3>13.1 Context-specific scores</h3>
+{% for f in figures.context_scores %}{{ render_figure(f) }}{% endfor %}
+
+<h3>13.2 Distance per identity</h3>
+<div class="scroll">{{ tables.context_distance }}</div>
+
+{% if tables.context_cross_comparison %}
+<h3>13.3 Global versus context-specific response</h3>
+<div class="scroll">{{ tables.context_cross_comparison }}</div>
+{% endif %}
+
+{% if tables.context_calibration %}
+<h3>13.4 Score calibration</h3>
+<div class="scroll">{{ tables.context_calibration }}</div>
 {% endif %}
 {% endif %}
 

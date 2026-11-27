@@ -55,6 +55,7 @@ STAGES: List[tuple] = [
     ("meta_analysis", "Master perturbation meta table"),
     ("cell_type", "Cell-type-specific perturbation analysis"),
     ("replicate", "Replicate-aware pseudobulk analysis"),
+    ("context_scores", "Context-specific perturbation scoring"),
     ("outputs", "Output writing"),
     ("report", "Report"),
 ]
@@ -72,6 +73,7 @@ OPTIONAL_MODULES = (
     "meta_analysis",
     "cell_type",
     "replicate",
+    "context_scores",
 )
 
 

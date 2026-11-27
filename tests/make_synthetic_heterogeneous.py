@@ -170,12 +170,18 @@ def make_synthetic_heterogeneous(spec: Optional[SyntheticSpec] = None) -> ad.Ann
     norm = sp.csr_matrix(X.multiply(1e4 / np.maximum(totals, 1)[:, None]))
     norm.data = np.log1p(norm.data)
     adata.layers["lognorm"] = norm.astype(np.float32)
-    # A cheap but deterministic embedding, enough for plots and neighbourhoods.
-    rng_emb = np.random.default_rng(spec.seed + 1)
-    centres = {name: rng_emb.normal(0, 8, size=2) for name in labels}
-    coords = np.vstack([centres[c] for c in obs["cell_type_truth"].astype(str)])
-    adata.obsm["X_umap"] = coords + rng_emb.normal(0, 1.0, size=coords.shape)
-    adata.obsm["X_pca"] = np.hstack([adata.obsm["X_umap"], rng_emb.normal(0, 1, size=(X.shape[0], 8))])
+    # A real PCA of the expression, so the embedding carries the perturbation
+    # signal. A synthetic "embedding" built only from cell-type centroids would
+    # make every distance-based test pass or fail for the wrong reason: the
+    # perturbation effect simply would not be in the representation.
+    from sklearn.decomposition import TruncatedSVD
+
+    n_comp = min(10, min(adata.shape) - 1)
+    svd = TruncatedSVD(n_components=n_comp, random_state=spec.seed)
+    pcs = svd.fit_transform(adata.layers["lognorm"])
+    adata.obsm["X_pca"] = np.asarray(pcs, dtype=float)
+    # A 2-D view for plotting only; never used for statistics.
+    adata.obsm["X_umap"] = adata.obsm["X_pca"][:, :2].copy()
 
     adata.uns["ground_truth"] = {
         "targets": dict(spec.targets),

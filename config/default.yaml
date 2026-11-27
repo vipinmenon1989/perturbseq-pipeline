@@ -382,6 +382,25 @@ replicate:
   leave_one_out_top_n: 25
   concordance: true
   top_n_report: 12
+context_scores:
+  enabled: false
+  representation: X_pca
+  min_cells: 30
+  min_control_cells: 30
+  max_cells_per_target: 2000
+  max_control_cells: 5000
+  n_permutations: 200
+  random_seed: 123
+  compute_mmd: true
+  distance: true
+  ps_score: false
+  lochness: false
+  min_cells_for_lochness: 200
+  ps_cross_fit: false
+  phenotype_modules: true
+  n_phenotype_modules: 4
+  linkage_method: average
+  top_n_report: 12
 visualization:
   perturbation_atlas: true
   ps_distance_map: true
