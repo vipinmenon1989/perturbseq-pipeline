@@ -420,6 +420,44 @@ organoid:
   quality_summary: true
   qc_signature_columns: []
   top_n_report: 12
+trajectory:
+  enabled: false
+  pseudotime_column: null
+  compute_if_missing: true
+  root_cell_type: null
+  root_column: null
+  root_value: null
+  trajectory_column: null
+  reference: control
+  representation: X_pca
+  n_neighbors: 15
+  n_diffusion_components: 15
+  min_cells: 100
+  min_cells_per_target: 30
+  min_control_cells: 30
+  min_units: 3
+  n_pseudotime_bins: 10
+  max_genes: 2000
+  maturation_programs: true
+  fdr_alpha: 0.05
+  top_n_report: 12
+regulatory:
+  enabled: false
+  reference: control
+  n_programs: 6
+  min_program_size: 10
+  max_genes: 1500
+  max_genes_reported: 200
+  linkage_method: average
+  min_cells: 100
+  min_cells_per_target: 30
+  min_control_cells: 30
+  min_units: 3
+  conserved_jaccard: 0.3
+  fdr_alpha: 0.05
+  communication: false
+  ligand_receptor_pairs: []
+  top_n_report: 12
 visualization:
   perturbation_atlas: true
   ps_distance_map: true

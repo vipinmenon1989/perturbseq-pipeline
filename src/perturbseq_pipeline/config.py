@@ -941,6 +941,75 @@ class OrganoidConfig:
 
 
 # ===========================================================================
+# Developmental trajectory and regulatory programs (--organoid)
+# ===========================================================================
+
+
+@dataclass
+class TrajectoryConfig:
+    """Developmental trajectory and pseudotime analysis.
+
+    Pseudotime the dataset already carries is preferred over recomputing it:
+    a different method answers a different question. A root is never guessed.
+    """
+
+    enabled: bool = False
+    #: ``obs`` column holding a pseudotime the dataset already provides.
+    pseudotime_column: Optional[str] = None
+    #: Compute diffusion pseudotime when no usable column exists.
+    compute_if_missing: bool = True
+    #: Root for diffusion pseudotime: a cell type, or an obs column plus value.
+    root_cell_type: Optional[str] = None
+    root_column: Optional[str] = None
+    root_value: Optional[str] = None
+    #: ``obs`` column splitting cells into separate trajectories (e.g. lineage).
+    #: Trajectories are analysed separately and never pooled: pseudotime fitted
+    #: on one is not on the same scale as another.
+    trajectory_column: Optional[str] = None
+    #: Cells the trajectory is built from: 'control', 'unperturbed_and_control', 'all'.
+    reference: str = "control"
+    representation: str = "X_pca"
+    n_neighbors: int = 15
+    n_diffusion_components: int = 15
+    min_cells: int = 100
+    min_cells_per_target: int = 30
+    min_control_cells: int = 30
+    min_units: int = 3
+    n_pseudotime_bins: int = 10
+    max_genes: int = 2000
+    maturation_programs: bool = True
+    fdr_alpha: float = 0.05
+    top_n_report: int = 12
+
+
+@dataclass
+class RegulatoryConfig:
+    """Cell-type-specific co-regulated gene programs."""
+
+    enabled: bool = False
+    #: Cells programs are defined on: 'control' or 'all'.
+    reference: str = "control"
+    n_programs: int = 6
+    min_program_size: int = 10
+    max_genes: int = 1500
+    max_genes_reported: int = 200
+    linkage_method: str = "average"
+    min_cells: int = 100
+    min_cells_per_target: int = 30
+    min_control_cells: int = 30
+    min_units: int = 3
+    #: Jaccard above which a program is called conserved across identities.
+    conserved_jaccard: float = 0.3
+    fdr_alpha: float = 0.05
+    #: EXPLORATORY ligand-receptor co-expression. Off by default: without
+    #: spatial information this is co-expression, not communication.
+    communication: bool = False
+    #: Ligand-receptor pairs as 'LIGAND:RECEPTOR' strings.
+    ligand_receptor_pairs: List[str] = field(default_factory=list)
+    top_n_report: int = 12
+
+
+# ===========================================================================
 # Visualization options
 # ===========================================================================
 
@@ -1482,6 +1551,10 @@ class Config:
     context_scores: ContextScoresConfig = field(default_factory=ContextScoresConfig)
     #: Organoid composition and heterogeneity analyses. Disabled by default.
     organoid: OrganoidConfig = field(default_factory=OrganoidConfig)
+    #: Developmental trajectory analysis. Disabled by default.
+    trajectory: TrajectoryConfig = field(default_factory=TrajectoryConfig)
+    #: Cell-type-specific regulatory programs. Disabled by default.
+    regulatory: RegulatoryConfig = field(default_factory=RegulatoryConfig)
     visualization: VisualizationConfig = field(default_factory=VisualizationConfig)
     # Central scaling policy.
     scaling: ScalingConfig = field(default_factory=ScalingConfig)

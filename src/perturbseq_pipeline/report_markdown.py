@@ -649,6 +649,41 @@ def write_markdown_report(inputs: ReportInputs, path: Path) -> Path:
                 L += ["Compositional versus transcriptional phenotype:", "", T("organoid_phenotype_split", 40), ""]
         if "organoid_feasibility" in tables:
             L += ["Analysis feasibility for this design:", "", T("organoid_feasibility", 20), ""]
+    # ---- development and regulatory programs ----------------------------------------------------
+    dev_stage = getattr(inputs, "development", None)
+    if dev_stage is not None and (dev_stage.trajectory_ran or dev_stage.regulatory_ran):
+        L += [
+            H("Developmental trajectory and regulatory programs"),
+            "",
+            "Does the perturbation alter developmental progression, and which co-regulated programs "
+            "respond in which identity?",
+            "",
+        ]
+        if dev_stage.trajectory_ran:
+            L += [f"- trajectory: {dev_stage.trajectory_note}", ""]
+        if dev_stage.regulatory_ran:
+            L += [f"- regulatory: {dev_stage.regulatory_note}", ""]
+        L += [
+            "Pseudotime is an ordering, not a lineage, and developmental order is never read off "
+            "embedding geometry. Trajectories are analysed separately.",
+            "",
+        ]
+        if dev_stage.notes:
+            L += ["Scope and limitations:", ""] + [f"- {n}" for n in dev_stage.notes] + [""]
+        L += _figs(reg, "development", run_dir)
+        if "trajectory_shifts" in tables:
+            L += ["", T("trajectory_shifts", 40), ""]
+        if "regulatory_program_activity" in tables:
+            L += ["Regulatory program response:", "", T("regulatory_program_activity", 40), ""]
+        if "regulatory_program_conservation" in tables:
+            L += ["Conserved versus identity-specific programs:", "", T("regulatory_program_conservation", 30), ""]
+        if "regulatory_communication_exploratory" in tables:
+            L += [
+                "Ligand-receptor **co-expression** (exploratory; not evidence of communication):",
+                "",
+                T("regulatory_communication_exploratory", 30),
+                "",
+            ]
     # ---- reproducibility --------------------------------------------------------------------------
     L += (
         ["## Outputs and reproducibility", ""]

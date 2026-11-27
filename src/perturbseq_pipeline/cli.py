@@ -1220,6 +1220,66 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
     else:
         status.mark("organoid", STATUS_DISABLED, "organoid.enabled: false", enabled=False)
     # =====================================================================
+    # Stage 12f: developmental trajectory and regulatory programs
+    # =====================================================================
+    development_stage = None
+    if cfg.trajectory.enabled or cfg.regulatory.enabled:
+        from .organoid.development_workflow import run_development_stage
+
+        if cfg.trajectory.enabled:
+            status.start("trajectory")
+        if cfg.regulatory.enabled:
+            status.start("regulatory")
+        logger.info("=== Stage 12f: developmental trajectory and regulatory programs ===")
+        try:
+            development_stage = run_development_stage(
+                expr,
+                cfg,
+                registry,
+                cell_type_labels=(cell_type_stage.context.labels if cell_type_stage is not None else None),
+                units=(
+                    cell_type_stage.units.units
+                    if cell_type_stage is not None and cell_type_stage.units is not None
+                    else None
+                ),
+            )
+        except Exception as exc:
+            logger.error("Development stage failed: %s", exc)
+            warnings.append(f"Trajectory/regulatory analysis failed: {exc}")
+            if cfg.trajectory.enabled:
+                status.mark("trajectory", STATUS_FAILED, str(exc))
+            if cfg.regulatory.enabled:
+                status.mark("regulatory", STATUS_FAILED, str(exc))
+        else:
+            for name, table in development_stage.tables.items():
+                if table is not None and not table.empty:
+                    _write_table(name, table, tabledir, table_paths)
+                    _table_for_report(
+                        tables,
+                        name,
+                        table,
+                        large_mode=large_mode,
+                        max_rows_large=cfg.scaling.report_preview_rows,
+                    )
+            warnings.extend(development_stage.notes)
+            if cfg.trajectory.enabled:
+                status.mark(
+                    "trajectory",
+                    STATUS_COMPLETED if development_stage.trajectory_ran else STATUS_SKIPPED,
+                    development_stage.trajectory_note or development_stage.trajectory_status,
+                )
+            if cfg.regulatory.enabled:
+                status.mark(
+                    "regulatory",
+                    STATUS_COMPLETED if development_stage.regulatory_ran else STATUS_SKIPPED,
+                    development_stage.regulatory_note or development_stage.regulatory_status,
+                )
+        _collect("development analysis", cfg=cfg, large_mode=large_mode)
+    if not cfg.trajectory.enabled:
+        status.mark("trajectory", STATUS_DISABLED, "trajectory.enabled: false", enabled=False)
+    if not cfg.regulatory.enabled:
+        status.mark("regulatory", STATUS_DISABLED, "regulatory.enabled: false", enabled=False)
+    # =====================================================================
     logger.info("=== Stage 13/14: writing outputs ===")
     status.start("outputs")
     manifest = registry.manifest()
@@ -1314,6 +1374,7 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
         replicate=replicate_stage,
         context_scores=context_stage,
         organoid=organoid_stage,
+        development=development_stage,
         tables=tables,
         warnings=warnings,
         summary_cards=summary_cards,

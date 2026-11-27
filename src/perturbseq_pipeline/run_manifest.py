@@ -57,6 +57,8 @@ STAGES: List[tuple] = [
     ("replicate", "Replicate-aware pseudobulk analysis"),
     ("context_scores", "Context-specific perturbation scoring"),
     ("organoid", "Organoid composition and heterogeneity"),
+    ("trajectory", "Developmental trajectory"),
+    ("regulatory", "Cell-type-specific regulatory programs"),
     ("outputs", "Output writing"),
     ("report", "Report"),
 ]
@@ -76,6 +78,8 @@ OPTIONAL_MODULES = (
     "replicate",
     "context_scores",
     "organoid",
+    "trajectory",
+    "regulatory",
 )
 
 

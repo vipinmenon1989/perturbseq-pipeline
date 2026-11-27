@@ -25,6 +25,7 @@ from .config import Config
 from .perturbation import CONTROL_LABELS, CONTROL_LABELS_MEMBERSHIP, PerturbationResults
 from .cell_type.plots import SECTION_CELL_TYPE
 from .cell_type.context_plots import SECTION_CONTEXT
+from .organoid.development_plots import SECTION_DEVELOPMENT
 from .organoid.plots import SECTION_ORGANOID
 from .cell_type.replicate_plots import SECTION_REPLICATE
 from .plots import (
@@ -87,6 +88,8 @@ class ReportInputs:
     context_scores: object = None
     #: Organoid stage result, when it ran.
     organoid: object = None
+    #: Trajectory / regulatory stage result, when it ran.
+    development: object = None
 
 
 def regression_ran(tables: Dict[str, pd.DataFrame]) -> bool:
@@ -184,6 +187,7 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
         "replicate": reg.by_section(SECTION_REPLICATE),
         "context_scores": reg.by_section(SECTION_CONTEXT),
         "organoid": reg.by_section(SECTION_ORGANOID),
+        "development": reg.by_section(SECTION_DEVELOPMENT),
     }
     extras = reg.extras(SECTION_PER_GENE)
     enrich_extras = reg.extras(SECTION_ENRICH_PER_TARGET)
@@ -247,6 +251,13 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
             "organoid_composition",
             "organoid_phenotype_split",
             "organoid_quality_by_unit",
+            "trajectory_shifts",
+            "trajectory_provenance",
+            "trajectory_maturation_programs",
+            "regulatory_programs",
+            "regulatory_program_activity",
+            "regulatory_program_conservation",
+            "regulatory_communication_exploratory",
         )
     }
     tables_html["module_status"] = _df_to_html(inputs.module_status, 50)
@@ -524,6 +535,18 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
             "notes": list(org_stage.notes),
             "status_note": org_stage.status_note,
         }
+    dev_stage = inputs.development
+    development_ctx = None
+    if dev_stage is not None and (dev_stage.trajectory_ran or dev_stage.regulatory_ran):
+        development_ctx = {
+            "trajectory_ran": dev_stage.trajectory_ran,
+            "regulatory_ran": dev_stage.regulatory_ran,
+            "trajectory_note": dev_stage.trajectory_note,
+            "regulatory_note": dev_stage.regulatory_note,
+            "pseudotime_source": (dev_stage.trajectory.source if dev_stage.trajectory else ""),
+            "notes": list(dev_stage.notes),
+            "has_communication": "regulatory_communication_exploratory" in inputs.tables,
+        }
     html = template.render(
         title=cfg.report.title,
         run_name=cfg.run.name,
@@ -573,6 +596,7 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
         replicate=replicate_ctx,
         context_scores=context_ctx,
         organoid=organoid_ctx,
+        development=development_ctx,
         distance_space=distance_space_ctx,
         distance_space_extras=distance_space_extras,
         distance_space_extra_names=[f"{r.name}.{cfg.report.figure_format}" for r in distance_space_extras],

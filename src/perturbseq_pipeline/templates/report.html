@@ -91,6 +91,7 @@
   {% if replicate %}<a href="#replicate">12. Replicates</a>{% endif %}
   {% if context_scores %}<a href="#context_scores">13. Context scores</a>{% endif %}
   {% if organoid %}<a href="#organoid">14. Organoid</a>{% endif %}
+  {% if development %}<a href="#development">15. Development</a>{% endif %}
   <a href="#provenance">Provenance</a>
   <a href="#outputs">Outputs</a>
 </p>
@@ -883,6 +884,64 @@ in <code>tables/pair_perturbation_by_target.csv</code>; per-target ECDFs in <cod
 
 <h3>14.4 Analysis feasibility for this design</h3>
 <div class="scroll">{{ tables.organoid_feasibility }}</div>
+{% endif %}
+
+<!-- ===================== 15. Development and regulatory programs ===================== -->
+{% if development %}
+<h2 id="development">15. Developmental trajectory and regulatory programs</h2>
+<p class="lede">
+  Does the perturbation alter <b>developmental progression</b>, and which co-regulated gene programs
+  respond, in which cellular identity?
+</p>
+
+<div class="warn">
+  <b>How to read this section</b>
+  <ul>
+    <li>Pseudotime is an <b>ordering</b>, not a lineage: it does not show which cell came from which.
+        Lineage tracing needs heritable barcodes and is reported as unsupported without them.</li>
+    <li>Developmental order is never read off embedding geometry; the figures show distributions along
+        the ordering, not positions on a UMAP.</li>
+    <li>Trajectories are analysed separately — pseudotime fitted on one is not on the scale of another.</li>
+    {% if development.has_communication %}
+    <li>Ligand–receptor output is <b>exploratory co-expression, not communication</b>: the cells were
+        dissociated and pooled, so there is no spatial or neighbourhood information.</li>
+    {% endif %}
+    {% for n in development.notes %}<li>{{ n }}</li>{% endfor %}
+  </ul>
+</div>
+
+{% if development.trajectory_ran %}
+<h3>15.1 Developmental trajectory</h3>
+<p class="sub">{{ development.trajectory_note }} &middot; pseudotime source: <code>{{ development.pseudotime_source }}</code></p>
+{% endif %}
+{% if development.regulatory_ran %}
+<p class="sub">{{ development.regulatory_note }}</p>
+{% endif %}
+
+{% for f in figures.development %}{{ render_figure(f) }}{% endfor %}
+
+{% if tables.trajectory_shifts %}
+<h3>15.2 Perturbation-associated developmental shifts</h3>
+<div class="scroll">{{ tables.trajectory_shifts }}</div>
+{% endif %}
+
+{% if tables.regulatory_program_activity %}
+<h3>15.3 Regulatory program response</h3>
+<div class="scroll">{{ tables.regulatory_program_activity }}</div>
+{% endif %}
+
+{% if tables.regulatory_program_conservation %}
+<h3>15.4 Conserved versus identity-specific programs</h3>
+<div class="scroll">{{ tables.regulatory_program_conservation }}</div>
+{% endif %}
+
+{% if development.has_communication %}
+<h3>15.5 Ligand–receptor co-expression (exploratory)</h3>
+<p class="lede">
+  Co-expression only. This is <b>not</b> evidence that signalling occurred.
+</p>
+<div class="scroll">{{ tables.regulatory_communication_exploratory }}</div>
+{% endif %}
 {% endif %}
 
 <!-- ===================== Provenance & module status ===================== -->

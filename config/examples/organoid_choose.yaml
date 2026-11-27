@@ -144,6 +144,32 @@ organoid:
   phenotype_split: true
   quality_summary: true
 
+# --- developmental trajectory and regulatory programs -----------------------
+trajectory:
+  enabled: true
+  # CHOOSE deposits its own pseudotime for batch 1 only. It is preferred over
+  # recomputing: a different method would answer a different question, and the
+  # authors' velocity-based values cannot be reproduced without spliced counts.
+  pseudotime_column: pseudotime
+  compute_if_missing: false
+  # Dorsal and ventral are separate trajectories and are never pooled.
+  trajectory_column: lineage
+  reference: control
+  min_cells: 100
+  min_cells_per_target: 30
+  min_control_cells: 30
+  maturation_programs: true
+
+regulatory:
+  enabled: true
+  reference: control
+  n_programs: 6
+  min_program_size: 10
+  max_genes: 1500
+  conserved_jaccard: 0.3
+  # Off: without spatial information this is co-expression, not communication.
+  communication: false
+
 modules:
   enabled: true
   cluster_key: std_cell_type
