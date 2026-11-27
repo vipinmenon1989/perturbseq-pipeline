@@ -365,6 +365,23 @@ cell_type:
   guide_concordance: true
   min_cells_per_guide: 10
   top_n_report: 12
+replicate:
+  enabled: false
+  unit_column: null
+  unit_kind: unspecified
+  block_column: null
+  min_replicates: 3
+  min_cells_per_sample: 20
+  method: paired_t
+  genes: cell_type_hits
+  max_genes: 2000
+  fdr_alpha: 0.05
+  ci_alpha: 0.05
+  include_all_cells: true
+  leave_one_out: true
+  leave_one_out_top_n: 25
+  concordance: true
+  top_n_report: 12
 visualization:
   perturbation_atlas: true
   ps_distance_map: true

@@ -565,6 +565,36 @@ def write_markdown_report(inputs: ReportInputs, path: Path) -> Path:
             L += ["Context specificity (descriptive ranking, not a test):", "", T("cell_type_context_specificity", 40), ""]
         if "cell_type_skipped" in tables:
             L += ["Contrasts that were not tested, with the reason:", "", T("cell_type_skipped", 40), ""]
+    # ---- replicate-aware analysis ------------------------------------------------------------------
+    rep_stage = getattr(inputs, "replicate", None)
+    if rep_stage is not None and getattr(rep_stage, "ran", False):
+        n_sig = int((rep_stage.results["fdr"] < cfg.replicate.fdr_alpha).sum())
+        L += [
+            H("Replicate-aware perturbation analysis"),
+            "",
+            "Are the effects reproducible **across independent experimental units**? Raw counts are summed "
+            "per (target x cell type x unit); the unit, not the cell, is the unit of analysis.",
+            "",
+            f"- unit: `{rep_stage.units.column}` ({rep_stage.units.kind}); {rep_stage.units.n_units} units",
+            f"- design: {rep_stage.pseudobulk.design}; method: `{cfg.replicate.method}`; "
+            f"minimum units per contrast: {cfg.replicate.min_replicates}",
+            f"- {len(rep_stage.results):,} gene tests, {n_sig} at FDR < {cfg.replicate.fdr_alpha}",
+            "",
+        ]
+        if rep_stage.notes:
+            L += ["Design and power:", ""] + [f"- {n}" for n in rep_stage.notes] + [""]
+        L += _figs(reg, "replicate", run_dir)
+        L += ["", T("replicate_differential", 60), ""]
+        if "replicate_feasibility" in tables:
+            L += ["Statistical feasibility:", "", T("replicate_feasibility", 40), ""]
+        if "replicate_vs_cell_level" in tables:
+            L += [
+                "Cell-level versus replicate-level. The gap between the two columns is the size of the "
+                "pseudo-replication effect in this dataset:",
+                "",
+                T("replicate_vs_cell_level", 40),
+                "",
+            ]
     # ---- reproducibility --------------------------------------------------------------------------
     L += (
         ["## Outputs and reproducibility", ""]

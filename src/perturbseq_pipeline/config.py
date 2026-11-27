@@ -802,6 +802,102 @@ class CellTypeConfig:
 
 
 # ===========================================================================
+# Replicate-aware analysis (--cell-type / --organoid)
+# ===========================================================================
+
+
+@dataclass
+class ReplicateConfig:
+    """Replicate-aware pseudobulk differential expression.
+
+    Runs only when the experiment really has independent units; otherwise the
+    stage reports why it was skipped instead of producing an inferential result.
+    """
+
+    enabled: bool = False
+    #: ``obs`` column identifying the independent experimental unit. When unset,
+    #: the organoid design columns are used, then the lane key as a last resort.
+    unit_column: Optional[str] = None
+    #: What one unit is, for the record: 'pool', 'organoid', 'donor', 'replicate'.
+    unit_kind: str = "unspecified"
+    #: Optional higher-level blocking factor (experimental batch).
+    block_column: Optional[str] = None
+    #: Independent units required before any inferential test is attempted.
+    min_replicates: int = 3
+    #: Cells required in a pseudobulk sample before it is used.
+    min_cells_per_sample: int = 20
+    #: 'paired_t', 'wilcoxon' (paired designs) or 'nb_glm' (blocked designs).
+    method: str = "paired_t"
+    #: Genes tested: 'hvg', 'all', or 'cell_type_hits' (genes the cell-level
+    #: stage flagged, so the two levels are compared on the same genes).
+    genes: str = "cell_type_hits"
+    max_genes: int = 2000
+    fdr_alpha: float = 0.05
+    ci_alpha: float = 0.05
+    #: Also aggregate over all cells, not only within each cell type.
+    include_all_cells: bool = True
+    #: Leave-one-unit-out sensitivity for the strongest effects.
+    leave_one_out: bool = True
+    leave_one_out_top_n: int = 25
+    concordance: bool = True
+    top_n_report: int = 12
+
+
+# ===========================================================================
+# Organoid analysis (--organoid)
+# ===========================================================================
+
+
+@dataclass
+class OrganoidDesignConfig:
+    """Which obs columns describe the organoid experiment.
+
+    Nothing is inferred. A column that is absent or incomplete is not used, and
+    the analyses that depend on it report themselves as unsupported.
+    """
+
+    #: One pool / library of organoids. This is NOT an individual organoid when
+    #: several organoids were combined before dissociation.
+    pool_column: Optional[str] = None
+    #: An individual organoid, when the experiment can identify one.
+    organoid_column: Optional[str] = None
+    #: A clone or lineage barcode, when one was read out.
+    clone_column: Optional[str] = None
+    #: Experimental batch (differentiation run), distinct from sequencing lane.
+    batch_column: Optional[str] = None
+    #: A biological replicate when it is none of the above.
+    replicate_column: Optional[str] = None
+    #: 'auto' decides from the data: 'mosaic' (perturbed and control cells share
+    #: a unit) or 'uniform' (perturbation assigned per organoid/clone).
+    kind: str = "auto"
+
+
+@dataclass
+class OrganoidConfig:
+    """Organoid composition, heterogeneity and quality analyses (``--organoid``)."""
+
+    enabled: bool = False
+    design: OrganoidDesignConfig = field(default_factory=OrganoidDesignConfig)
+    #: Independent units required before a replicate-level composition result.
+    min_units: int = 3
+    #: Cells required in a (unit, target) group before it is used.
+    min_cells_per_unit: int = 20
+    fdr_alpha: float = 0.05
+    ci_alpha: float = 0.05
+    #: Differential abundance across cell types.
+    differential_abundance: bool = True
+    #: Aitchison distance between perturbations' compositions.
+    compositional_distance: bool = True
+    #: Split the phenotype into compositional and transcriptional magnitudes.
+    phenotype_split: bool = True
+    #: Per-unit, per-cell-type quality summary.
+    quality_summary: bool = True
+    #: Extra obs columns to summarise as quality/stress signatures.
+    qc_signature_columns: List[str] = field(default_factory=list)
+    top_n_report: int = 12
+
+
+# ===========================================================================
 # Visualization options
 # ===========================================================================
 
@@ -1337,6 +1433,10 @@ class Config:
     meta_analysis: MetaAnalysisConfig = field(default_factory=MetaAnalysisConfig)
     #: Cell-type-stratified analysis. Disabled unless configured or --cell-type.
     cell_type: CellTypeConfig = field(default_factory=CellTypeConfig)
+    #: Replicate-aware pseudobulk analysis. Disabled by default.
+    replicate: ReplicateConfig = field(default_factory=ReplicateConfig)
+    #: Organoid composition and heterogeneity analyses. Disabled by default.
+    organoid: OrganoidConfig = field(default_factory=OrganoidConfig)
     visualization: VisualizationConfig = field(default_factory=VisualizationConfig)
     # Central scaling policy.
     scaling: ScalingConfig = field(default_factory=ScalingConfig)

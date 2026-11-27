@@ -24,6 +24,7 @@ from . import __version__
 from .config import Config
 from .perturbation import CONTROL_LABELS, CONTROL_LABELS_MEMBERSHIP, PerturbationResults
 from .cell_type.plots import SECTION_CELL_TYPE
+from .cell_type.replicate_plots import SECTION_REPLICATE
 from .plots import (
     SECTION_CLUSTERING,
     SECTION_ENRICH_PER_TARGET,
@@ -78,6 +79,8 @@ class ReportInputs:
     provenance_rows: List[tuple] = field(default_factory=list)
     #: Cell-type stage result (``cell_type.workflow.CellTypeStage``), when it ran.
     cell_type: object = None
+    #: Replicate-aware stage result, when it ran.
+    replicate: object = None
 
 
 def regression_ran(tables: Dict[str, pd.DataFrame]) -> bool:
@@ -172,6 +175,7 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
         "distance": reg.by_section(SECTION_DISTANCE),
         "distance_space": reg.by_section(SECTION_DISTANCE_SPACE),
         "cell_type": reg.by_section(SECTION_CELL_TYPE),
+        "replicate": reg.by_section(SECTION_REPLICATE),
     }
     extras = reg.extras(SECTION_PER_GENE)
     enrich_extras = reg.extras(SECTION_ENRICH_PER_TARGET)
@@ -218,6 +222,12 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
             "cell_type_skipped",
             "cell_type_coverage",
             "cell_type_target_expression",
+            "replicate_differential",
+            "replicate_feasibility",
+            "replicate_concordance",
+            "replicate_vs_cell_level",
+            "replicate_confounding",
+            "replicate_leave_one_out",
         )
     }
     tables_html["module_status"] = _df_to_html(inputs.module_status, 50)
@@ -441,6 +451,26 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
             "notes": list(stage.notes),
             "n_skipped": int(len(stage.results.skipped)),
         }
+    rep_stage = inputs.replicate
+    replicate_ctx = None
+    if rep_stage is not None and getattr(rep_stage, "ran", False):
+        n_sig = int((rep_stage.results["fdr"] < cfg.replicate.fdr_alpha).sum())
+        replicate_ctx = {
+            "design": rep_stage.pseudobulk.design,
+            "n_units": int(rep_stage.units.n_units) if rep_stage.units else 0,
+            "unit_column": rep_stage.units.column if rep_stage.units else "",
+            "unit_kind": rep_stage.units.kind if rep_stage.units else "",
+            "n_tests": int(len(rep_stage.results)),
+            "n_sig": n_sig,
+            "method": cfg.replicate.method,
+            "min_replicates": cfg.replicate.min_replicates,
+            "notes": list(rep_stage.notes),
+            "median_concordance": (
+                f"{rep_stage.concordance['median_pairwise_r'].median():.2f}"
+                if rep_stage.concordance is not None and not rep_stage.concordance.empty
+                else "n/a"
+            ),
+        }
     html = template.render(
         title=cfg.report.title,
         run_name=cfg.run.name,
@@ -487,6 +517,7 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
         distance_extra_names=[f"{r.name}.{cfg.report.figure_format}" for r in distance_extras],
         distance_dir=str(reg.figdir / SECTION_DISTANCE),
         cell_type=cell_type_ctx,
+        replicate=replicate_ctx,
         distance_space=distance_space_ctx,
         distance_space_extras=distance_space_extras,
         distance_space_extra_names=[f"{r.name}.{cfg.report.figure_format}" for r in distance_space_extras],

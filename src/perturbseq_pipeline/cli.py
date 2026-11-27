@@ -1084,6 +1084,56 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
         _collect("cell-type analysis", cfg=cfg, large_mode=large_mode)
     else:
         status.mark("cell_type", STATUS_DISABLED, "cell_type.enabled: false", enabled=False)
+    # =====================================================================
+    # Stage 12c: replicate-aware pseudobulk analysis
+    # =====================================================================
+    replicate_stage = None
+    if cfg.replicate.enabled:
+        from .cell_type.replicate_workflow import run_replicate_stage
+
+        status.start("replicate")
+        logger.info("=== Stage 12c: replicate-aware perturbation analysis ===")
+        try:
+            replicate_stage = run_replicate_stage(
+                expr,
+                cfg,
+                registry,
+                ctx=cell_type_stage.context if cell_type_stage is not None else None,
+                units=cell_type_stage.units if cell_type_stage is not None else None,
+                cell_level=(
+                    cell_type_stage.results.differential
+                    if cell_type_stage is not None and cell_type_stage.results is not None
+                    else None
+                ),
+                unit_fallback_columns=(cfg.metadata.key_column, io_mod.LANE_KEY),
+            )
+        except Exception as exc:
+            logger.error("Replicate-aware stage failed: %s", exc)
+            warnings.append(f"Replicate-aware analysis failed: {exc}")
+            status.mark("replicate", STATUS_FAILED, str(exc))
+        else:
+            for name, table in replicate_stage.tables.items():
+                if table is not None and not table.empty:
+                    _write_table(name, table, tabledir, table_paths)
+                    _table_for_report(
+                        tables,
+                        name,
+                        table,
+                        large_mode=large_mode,
+                        max_rows_large=cfg.scaling.report_preview_rows,
+                    )
+            warnings.extend(replicate_stage.notes)
+            status.mark(
+                "replicate",
+                STATUS_COMPLETED if replicate_stage.status == "completed" else STATUS_SKIPPED,
+                replicate_stage.status_note,
+            )
+        _collect("replicate-aware analysis", cfg=cfg, large_mode=large_mode)
+    else:
+        status.mark("replicate", STATUS_DISABLED, "replicate.enabled: false", enabled=False)
+    # =====================================================================
+    # Stage 13: write outputs
+    # =====================================================================
     logger.info("=== Stage 13/14: writing outputs ===")
     status.start("outputs")
     manifest = registry.manifest()
@@ -1175,6 +1225,7 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
         distance_space=dist_space_results,
         meta_table=meta_table,
         cell_type=cell_type_stage,
+        replicate=replicate_stage,
         tables=tables,
         warnings=warnings,
         summary_cards=summary_cards,

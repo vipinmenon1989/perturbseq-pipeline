@@ -54,6 +54,7 @@ STAGES: List[tuple] = [
     ("distance_space", "Perturbation distance space"),
     ("meta_analysis", "Master perturbation meta table"),
     ("cell_type", "Cell-type-specific perturbation analysis"),
+    ("replicate", "Replicate-aware pseudobulk analysis"),
     ("outputs", "Output writing"),
     ("report", "Report"),
 ]
@@ -70,6 +71,7 @@ OPTIONAL_MODULES = (
     "distance_space",
     "meta_analysis",
     "cell_type",
+    "replicate",
 )
 
 
