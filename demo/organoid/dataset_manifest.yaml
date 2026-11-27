@@ -128,7 +128,14 @@ datasets:
 
     local_path: datasets/CHOOSE/demo/CHOOSE_organoid_demo.h5ad
     tracked_in_git: false
-    release_asset: CHOOSE_organoid_demo.h5ad
+    download_url: null        # NOT published yet; see below. Do not invent one.
+    publication_status: >-
+      Built and validated, but not published anywhere. Publishing it as a
+      GitHub release asset needs the `gh` CLI or an API token, neither of
+      which was available. Until a release exists and its URL has been
+      checked, download_url stays null and fetch_organoid_data.py explains
+      the alternatives instead of pointing at something that does not exist.
+      PR_SUBMISSION_GUIDE.md has the exact command to publish it.
     bytes: 49604000
     sha256: e69d7439577581d8e4c40e4086494c6f735d79019cbbbf42627ec38c4baef8a4
     n_cells: 7705
