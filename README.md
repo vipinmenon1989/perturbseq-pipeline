@@ -197,6 +197,46 @@ node. No GPU needed; when one is present and the `gpu` extra is installed,
 
 ---
 
+## Analysis modes: default, cell-type, organoid
+
+The default command is unchanged. Two optional flags add analyses for
+experiments whose cells are **not** a single homogeneous population.
+
+```bash
+perturbseq-pipeline run -c config.yaml                 # default
+perturbseq-pipeline run -c config.yaml --cell-type     # + per-cell-type analysis
+perturbseq-pipeline run -c config.yaml --organoid      # + organoid analyses (includes --cell-type)
+```
+
+| | default | `--cell-type` | `--organoid` |
+|---|---|---|---|
+| **Use it when** | one cell population (cell lines, iPSC screens) | several cellular identities (primary tissue, differentiated cultures, co-cultures, organoids) | organoids and other multicellular systems |
+| Guide assignment, QC, clustering | yes | yes | yes |
+| Knockdown, PS score, lochNESS, distance, modules | yes | yes | yes |
+| Per-cell-type perturbation effects | – | yes | yes |
+| Context specificity of each perturbation | – | yes | yes |
+| Required extra metadata | none | a cell-identity source | identity source + experimental-unit column |
+| Documentation | this README | [`docs/cell_type_analysis.md`](docs/cell_type_analysis.md) | [`docs/organoid_analysis.md`](docs/organoid_analysis.md) |
+
+`--organoid` subsumes `--cell-type`; passing both is the same as `--organoid`.
+Both flags only ever switch modes *on*, and both are reflected in the resolved
+configuration, the run manifest and the report. Equivalent YAML:
+
+```yaml
+cell_type:
+  enabled: true
+  annotation:
+    column: cell_type     # the identity source; never inferred from clusters
+```
+
+**What these modes do not do.** Cell-level p-values in the cell-type section are
+exploratory: cells within an identity are not independent replicates. Individual
+organoid heterogeneity requires genuine per-organoid identifiers, and lineage
+tracing requires genuine lineage information — neither is ever substituted with
+a pool identifier or with pseudotime.
+
+---
+
 ## Quick start: the demo
 
 One lane of a human ESC transcription-factor screen — 416 guides, 61 targets,

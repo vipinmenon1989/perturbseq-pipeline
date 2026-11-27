@@ -23,6 +23,7 @@ from markupsafe import Markup
 from . import __version__
 from .config import Config
 from .perturbation import CONTROL_LABELS, CONTROL_LABELS_MEMBERSHIP, PerturbationResults
+from .cell_type.plots import SECTION_CELL_TYPE
 from .plots import (
     SECTION_CLUSTERING,
     SECTION_ENRICH_PER_TARGET,
@@ -75,6 +76,8 @@ class ReportInputs:
     module_status: Optional[pd.DataFrame] = None
     #: ``(label, value)`` pairs from the run manifest (git commit, command, seed, ...).
     provenance_rows: List[tuple] = field(default_factory=list)
+    #: Cell-type stage result (``cell_type.workflow.CellTypeStage``), when it ran.
+    cell_type: object = None
 
 
 def regression_ran(tables: Dict[str, pd.DataFrame]) -> bool:
@@ -168,6 +171,7 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
         "modules": reg.by_section(SECTION_MODULES),
         "distance": reg.by_section(SECTION_DISTANCE),
         "distance_space": reg.by_section(SECTION_DISTANCE_SPACE),
+        "cell_type": reg.by_section(SECTION_CELL_TYPE),
     }
     extras = reg.extras(SECTION_PER_GENE)
     enrich_extras = reg.extras(SECTION_ENRICH_PER_TARGET)
@@ -209,6 +213,11 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
             "perturbation_neighbors",
             "perturbation_meta",
             "perturbation_space_coordinates",
+            "cell_type_summary",
+            "cell_type_context_specificity",
+            "cell_type_skipped",
+            "cell_type_coverage",
+            "cell_type_target_expression",
         )
     }
     tables_html["module_status"] = _df_to_html(inputs.module_status, 50)
@@ -420,6 +429,18 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
         ("Control cells", f"{res.n_control_cells.get(res.primary_control, 0):,}"),
         ("Targets not testable", f"{len(res.skipped):,}"),
     ]
+    stage = inputs.cell_type
+    cell_type_ctx = None
+    if stage is not None and getattr(stage, "ran", False):
+        ctx_obj = stage.context
+        cell_type_ctx = {
+            "n_cell_types": len(ctx_obj.categories),
+            "n_contrasts": int(stage.results.n_contrasts),
+            "coverage": f"{100 * ctx_obj.coverage:.1f}%",
+            "source": f"{ctx_obj.source}: {ctx_obj.source_detail}",
+            "notes": list(stage.notes),
+            "n_skipped": int(len(stage.results.skipped)),
+        }
     html = template.render(
         title=cfg.report.title,
         run_name=cfg.run.name,
@@ -465,6 +486,7 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
         distance_extras=distance_extras,
         distance_extra_names=[f"{r.name}.{cfg.report.figure_format}" for r in distance_extras],
         distance_dir=str(reg.figdir / SECTION_DISTANCE),
+        cell_type=cell_type_ctx,
         distance_space=distance_space_ctx,
         distance_space_extras=distance_space_extras,
         distance_space_extra_names=[f"{r.name}.{cfg.report.figure_format}" for r in distance_space_extras],
@@ -545,6 +567,26 @@ def build_qc_report(
     }
     max_rows = cfg.report.max_table_rows
     tables_html = {k: _df_to_html(v, max_rows) for k, v in tables.items()}
+    rep_stage = inputs.replicate
+    replicate_ctx = None
+    if rep_stage is not None and getattr(rep_stage, "ran", False):
+        n_sig = int((rep_stage.results["fdr"] < cfg.replicate.fdr_alpha).sum())
+        replicate_ctx = {
+            "design": rep_stage.pseudobulk.design,
+            "n_units": int(rep_stage.units.n_units) if rep_stage.units else 0,
+            "unit_column": rep_stage.units.column if rep_stage.units else "",
+            "unit_kind": rep_stage.units.kind if rep_stage.units else "",
+            "n_tests": int(len(rep_stage.results)),
+            "n_sig": n_sig,
+            "method": cfg.replicate.method,
+            "min_replicates": cfg.replicate.min_replicates,
+            "notes": list(rep_stage.notes),
+            "median_concordance": (
+                f"{rep_stage.concordance['median_pairwise_r'].median():.2f}"
+                if rep_stage.concordance is not None and not rep_stage.concordance.empty
+                else "n/a"
+            ),
+        }
     html = template.render(
         title=cfg.report.title,
         run_name=cfg.run.name,

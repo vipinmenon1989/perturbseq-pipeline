@@ -539,6 +539,32 @@ def write_markdown_report(inputs: ReportInputs, path: Path) -> Path:
             T("perturbation_meta", 80),
             "",
         ]
+    # ---- cell-type-specific analysis ---------------------------------------------------------------
+    ct_stage = getattr(inputs, "cell_type", None)
+    if ct_stage is not None and getattr(ct_stage, "ran", False):
+        ct_ctx = ct_stage.context
+        L += [
+            H("Cell-type-specific perturbation analysis"),
+            "",
+            "Perturbed versus control cells **within each cellular identity**, so that an effect confined "
+            "to one cell type is distinguishable from one shared across all of them.",
+            "",
+            f"- identities: {len(ct_ctx.categories)} ({ct_ctx.source}: `{ct_ctx.source_detail}`)",
+            f"- cells annotated: {ct_ctx.n_annotated:,} / {len(ct_ctx.labels):,} ({100 * ct_ctx.coverage:.1f}%)",
+            f"- contrasts tested: {ct_stage.results.n_contrasts}; not tested: {len(ct_stage.results.skipped)}",
+            "",
+            "**Statistical scope.** Every test in this section is cell-level. Cells within an identity are "
+            "not independent replicates, so these p-values are exploratory.",
+            "",
+        ]
+        if ct_stage.notes:
+            L += ["Scope and limitations:", ""] + [f"- {n}" for n in ct_stage.notes] + [""]
+        L += _figs(reg, "cell_type", run_dir)
+        L += ["", T("cell_type_summary", 60), ""]
+        if "cell_type_context_specificity" in tables:
+            L += ["Context specificity (descriptive ranking, not a test):", "", T("cell_type_context_specificity", 40), ""]
+        if "cell_type_skipped" in tables:
+            L += ["Contrasts that were not tested, with the reason:", "", T("cell_type_skipped", 40), ""]
     # ---- reproducibility --------------------------------------------------------------------------
     L += (
         ["## Outputs and reproducibility", ""]

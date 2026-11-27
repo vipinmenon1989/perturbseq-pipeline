@@ -53,13 +53,24 @@ STAGES: List[tuple] = [
     ("distance", "Perturbation distance vs control"),
     ("distance_space", "Perturbation distance space"),
     ("meta_analysis", "Master perturbation meta table"),
+    ("cell_type", "Cell-type-specific perturbation analysis"),
     ("outputs", "Output writing"),
     ("report", "Report"),
 ]
 _LABELS = dict(STAGES)
 
 #: Config sections with an ``enabled`` switch, i.e. the optional modules.
-OPTIONAL_MODULES = ("regression", "enrichment", "modules", "ps_score", "lochness", "distance", "distance_space", "meta_analysis")
+OPTIONAL_MODULES = (
+    "regression",
+    "enrichment",
+    "modules",
+    "ps_score",
+    "lochness",
+    "distance",
+    "distance_space",
+    "meta_analysis",
+    "cell_type",
+)
 
 
 class ModuleStatusTracker:

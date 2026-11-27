@@ -748,6 +748,60 @@ class MetaAnalysisConfig:
 
 
 # ===========================================================================
+# Cell-type-specific analysis (--cell-type)
+# ===========================================================================
+
+
+@dataclass
+class CellTypeAnnotationConfig:
+    """How cell identities are obtained. Nothing here runs unless configured."""
+
+    #: ``obs`` column holding the cell identity. Required for cell-type mode
+    #: unless ``table`` or ``markers`` supplies one.
+    column: Optional[str] = None
+    #: Optional CSV/TSV of external per-cell annotations: a cell-id column plus
+    #: a label column, joined on the cell barcode.
+    table: Optional[str] = None
+    table_cell_column: str = "cell"
+    table_label_column: str = "cell_type"
+    #: Marker-based scoring. Used only when a marker reference is given
+    #: explicitly; cluster identities are never assumed to be cell types.
+    markers: Optional[str] = None
+    #: Minimum margin between the best and second-best identity score before a
+    #: marker call is accepted; below it the cell is left unresolved.
+    marker_min_margin: float = 0.0
+    #: Column the marker/table call is written to (the source column is kept).
+    output_column: str = "cell_type_label"
+    unannotated_label: str = "unannotated"
+    #: Refuse to continue when annotation covers less than this fraction of cells.
+    min_coverage: float = 0.0
+
+
+@dataclass
+class CellTypeConfig:
+    """Cell-type-stratified perturbation analysis (``--cell-type``)."""
+
+    enabled: bool = False
+    annotation: CellTypeAnnotationConfig = field(default_factory=CellTypeAnnotationConfig)
+    #: Minimum perturbed cells within a cell type before a contrast is attempted.
+    min_cells_per_group: int = 30
+    #: Minimum control cells within the same cell type.
+    min_control_cells: int = 30
+    #: Control population, in the existing vocabulary ('ntc' or 'other').
+    control: str = "ntc"
+    fdr_alpha: float = 0.05
+    #: Genes tested per contrast: 'hvg' (the clustering HVGs) or 'all'.
+    genes: str = "hvg"
+    max_genes: int = 2000
+    #: Also report each target's own transcript per cell type.
+    target_expression: bool = True
+    #: Only meaningful when a target has several independently observed guides.
+    guide_concordance: bool = True
+    min_cells_per_guide: int = 10
+    top_n_report: int = 12
+
+
+# ===========================================================================
 # Visualization options
 # ===========================================================================
 
@@ -1281,6 +1335,8 @@ class Config:
     distance: DistanceConfig = field(default_factory=DistanceConfig)
     distance_space: DistanceSpaceConfig = field(default_factory=DistanceSpaceConfig)
     meta_analysis: MetaAnalysisConfig = field(default_factory=MetaAnalysisConfig)
+    #: Cell-type-stratified analysis. Disabled unless configured or --cell-type.
+    cell_type: CellTypeConfig = field(default_factory=CellTypeConfig)
     visualization: VisualizationConfig = field(default_factory=VisualizationConfig)
     # Central scaling policy.
     scaling: ScalingConfig = field(default_factory=ScalingConfig)

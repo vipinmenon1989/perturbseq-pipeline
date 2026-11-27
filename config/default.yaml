@@ -343,6 +343,28 @@ distance_space:
   random_seed: 123
 meta_analysis:
   enabled: true
+cell_type:
+  enabled: false
+  annotation:
+    column: null
+    table: null
+    table_cell_column: cell
+    table_label_column: cell_type
+    markers: null
+    marker_min_margin: 0.0
+    output_column: cell_type_label
+    unannotated_label: unannotated
+    min_coverage: 0.0
+  min_cells_per_group: 30
+  min_control_cells: 30
+  control: ntc
+  fdr_alpha: 0.05
+  genes: hvg
+  max_genes: 2000
+  target_expression: true
+  guide_concordance: true
+  min_cells_per_guide: 10
+  top_n_report: 12
 visualization:
   perturbation_atlas: true
   ps_distance_map: true

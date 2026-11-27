@@ -1,0 +1,75 @@
+# Cell-type-stratified analysis of a heterogeneous Perturb-seq experiment.
+#
+#   perturbseq-pipeline run -c config/examples/cell_type.yaml --cell-type
+#
+# or set cell_type.enabled: true below and run without the flag. Every key not
+# listed here keeps its config/default.yaml value, so the default workflow is
+# unchanged apart from the extra stage.
+#
+# This example is not organoid-specific: it applies to any experiment whose
+# cells have more than one biological identity (primary tissue, differentiated
+# cultures, co-cultures).
+
+run:
+  name: my_screen_cell_type
+  outdir: results/my_screen_cell_type
+  seed: 0
+
+input:
+  mode: h5ad
+  h5ad: /path/to/my_data.h5ad
+  guide_obs_column: null       # or a guide matrix; see config/examples/h5ad.yaml
+  counts_layer: null
+  normalized_layer: null
+
+cell_type:
+  enabled: true                # --cell-type sets this; keeping it here is equivalent
+
+  annotation:
+    # Pick exactly one source. The pipeline will not guess an annotation, and it
+    # never promotes a Leiden partition to a biological cell type on its own.
+    #
+    # 1. an existing obs column (the usual case for published data):
+    column: cell_type
+    #
+    # 2. an external per-cell annotation table:
+    # table: /path/to/annotations.csv
+    # table_cell_column: cell
+    # table_label_column: cell_type
+    #
+    # 3. marker-based scoring against a reference you supply
+    #    (CSV with cell_type,gene rows, or a .gmt):
+    # markers: /path/to/markers.csv
+    # marker_min_margin: 0.0   # raise to leave ambiguous cells unresolved
+
+    unannotated_label: unannotated
+    min_coverage: 0.0          # raise to fail the run when coverage is too low
+
+  # A contrast is attempted only when both sides have enough cells; everything
+  # below these thresholds appears in tables/cell_type_skipped.csv with a reason.
+  min_cells_per_group: 30
+  min_control_cells: 30
+  control: ntc                 # 'ntc' or 'other', the existing control vocabulary
+
+  genes: hvg                   # 'hvg' (clustering HVGs) or 'all'
+  max_genes: 2000
+  fdr_alpha: 0.05
+
+  target_expression: true      # report each target's own transcript per cell type
+  guide_concordance: true      # skipped automatically when targets have one guide
+  min_cells_per_guide: 10
+  top_n_report: 12
+
+# The existing stages are untouched; enable them as usual.
+enrichment:
+  enabled: true
+  # Stratify the composition test by the experimental unit when there is one.
+  # stratify_by: pool_id
+modules:
+  enabled: false
+ps_score:
+  enabled: false
+lochness:
+  enabled: false
+distance:
+  enabled: false

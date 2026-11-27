@@ -52,6 +52,7 @@ from .config import Config
 from .run_manifest import (
     STATUS_COMPLETED,
     STATUS_DISABLED,
+    STATUS_FAILED,
     STATUS_SKIPPED,
     ModuleStatusTracker,
     build_run_manifest,
@@ -1047,8 +1048,42 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
     plots_mod.plot_distance_space_figures(dist_space_results, meta_table, registry, cfg)
     _collect("distance plots", cfg=cfg, large_mode=large_mode)
     # =====================================================================
-    # Stage 13: write outputs
+    # Stage 12b: cell-type-stratified analysis (--cell-type / --organoid)
     # =====================================================================
+    cell_type_stage = None
+    if cfg.cell_type.enabled:
+        from .cell_type.workflow import run_cell_type_stage
+
+        status.start("cell_type")
+        logger.info("=== Stage 12b: cell-type-specific perturbation analysis ===")
+        try:
+            cell_type_stage = run_cell_type_stage(
+                expr, cfg, registry, unit_fallback_columns=(cfg.metadata.key_column, io_mod.LANE_KEY)
+            )
+        except Exception as exc:
+            logger.error("Cell-type stage failed: %s", exc)
+            warnings.append(f"Cell-type analysis failed: {exc}")
+            status.mark("cell_type", STATUS_FAILED, str(exc))
+        else:
+            for name, table in cell_type_stage.tables.items():
+                if table is not None and not table.empty:
+                    _write_table(name, table, tabledir, table_paths)
+                    _table_for_report(
+                        tables,
+                        name,
+                        table,
+                        large_mode=large_mode,
+                        max_rows_large=cfg.scaling.report_preview_rows,
+                    )
+            warnings.extend(cell_type_stage.notes)
+            status.mark(
+                "cell_type",
+                STATUS_COMPLETED if cell_type_stage.status == "completed" else STATUS_SKIPPED,
+                cell_type_stage.status_note,
+            )
+        _collect("cell-type analysis", cfg=cfg, large_mode=large_mode)
+    else:
+        status.mark("cell_type", STATUS_DISABLED, "cell_type.enabled: false", enabled=False)
     logger.info("=== Stage 13/14: writing outputs ===")
     status.start("outputs")
     manifest = registry.manifest()
@@ -1139,6 +1174,7 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
         distance=distance_results,
         distance_space=dist_space_results,
         meta_table=meta_table,
+        cell_type=cell_type_stage,
         tables=tables,
         warnings=warnings,
         summary_cards=summary_cards,
@@ -1206,6 +1242,33 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
 # CLI
 
 
+def apply_mode_flags(cfg: Config, *, cell_type: bool = False, organoid: bool = False) -> Config:
+    """Apply ``--cell-type`` / ``--organoid`` to a loaded configuration.
+
+    Organoid mode subsumes cell-type mode: ``--organoid`` alone enables both, and
+    passing both flags together is equivalent to ``--organoid``. The flags only
+    ever switch modes *on*, so a config that already enables a mode is not
+    turned off by omitting the flag. The change lands in the resolved
+    configuration, so the run manifest and the report show the effective mode.
+    """
+    if organoid:
+        organoid_cfg = getattr(cfg, "organoid", None)
+        if organoid_cfg is not None:
+            organoid_cfg.enabled = True
+        cfg.cell_type.enabled = True
+        logger.info("Organoid mode enabled (--organoid); it includes cell-type mode")
+    elif cell_type:
+        cfg.cell_type.enabled = True
+        logger.info("Cell-type mode enabled (--cell-type)")
+    # A config that switches organoid mode on implies cell-type mode as well,
+    # whether it was set by the flag or in the YAML.
+    organoid_cfg = getattr(cfg, "organoid", None)
+    if organoid_cfg is not None and getattr(organoid_cfg, "enabled", False) and not cfg.cell_type.enabled:
+        cfg.cell_type.enabled = True
+        logger.info("organoid.enabled implies cell_type.enabled; cell-type analysis switched on")
+    return cfg
+
+
 def _build_parser() -> argparse.ArgumentParser:
     """Build command-line parser."""
     parser = argparse.ArgumentParser(
@@ -1227,6 +1290,23 @@ def _build_parser() -> argparse.ArgumentParser:
         "--combined-subdir",
         default=None,
         help="write a multi-lane run to <outdir>/<subdir> (e.g. 'combined') unless -o is given",
+    )
+    run.add_argument(
+        "--cell-type",
+        action="store_true",
+        help=(
+            "additionally analyse perturbations stratified by annotated cellular identity "
+            "(sets cell_type.enabled: true). Needs cell_type.annotation configured."
+        ),
+    )
+    run.add_argument(
+        "--organoid",
+        action="store_true",
+        help=(
+            "organoid mode: everything --cell-type does, plus organoid composition, "
+            "developmental and multicellular analyses (sets organoid.enabled: true, "
+            "which implies cell_type.enabled: true)."
+        ),
     )
     init = sub.add_parser("init-config", help="write a default config")
     init.add_argument("path", help="where to write the config YAML")
@@ -1267,6 +1347,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         cfg.run.outdir = args.outdir
     if args.name:
         cfg.run.name = args.name
+    apply_mode_flags(cfg, cell_type=getattr(args, "cell_type", False), organoid=getattr(args, "organoid", False))
     try:
         result = run_pipeline(cfg, verbose=args.verbose, config_path=args.config)
     except Exception as exc:
