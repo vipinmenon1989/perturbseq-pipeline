@@ -567,26 +567,6 @@ def build_qc_report(
     }
     max_rows = cfg.report.max_table_rows
     tables_html = {k: _df_to_html(v, max_rows) for k, v in tables.items()}
-    rep_stage = inputs.replicate
-    replicate_ctx = None
-    if rep_stage is not None and getattr(rep_stage, "ran", False):
-        n_sig = int((rep_stage.results["fdr"] < cfg.replicate.fdr_alpha).sum())
-        replicate_ctx = {
-            "design": rep_stage.pseudobulk.design,
-            "n_units": int(rep_stage.units.n_units) if rep_stage.units else 0,
-            "unit_column": rep_stage.units.column if rep_stage.units else "",
-            "unit_kind": rep_stage.units.kind if rep_stage.units else "",
-            "n_tests": int(len(rep_stage.results)),
-            "n_sig": n_sig,
-            "method": cfg.replicate.method,
-            "min_replicates": cfg.replicate.min_replicates,
-            "notes": list(rep_stage.notes),
-            "median_concordance": (
-                f"{rep_stage.concordance['median_pairwise_r'].median():.2f}"
-                if rep_stage.concordance is not None and not rep_stage.concordance.empty
-                else "n/a"
-            ),
-        }
     html = template.render(
         title=cfg.report.title,
         run_name=cfg.run.name,
