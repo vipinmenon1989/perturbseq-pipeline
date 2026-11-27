@@ -37,10 +37,39 @@ as one derived from another's. The stage therefore:
 - plots the raw PS values *and* the within-identity ranks side by side, because
   the ranks are what can be compared across contexts.
 
-The PS signature is derived from the same cells it scores. That circularity is
-inherent to the existing implementation and is unchanged here; it is stated in
-the notes rather than hidden, and `ps_cross_fit` is reserved for a held-out
-variant.
+#### The PS score is an in-sample score
+
+The PS signature is derived from the same cells it then scores. That circularity
+is inherent to the existing `pertps` implementation and is **unchanged here** —
+applying one half's signature to the other half would mean reaching into a
+validated external method and redesigning it, which this work does not do.
+
+What it does instead is measure how much the circularity matters:
+
+```yaml
+context_scores:
+  ps_score: true
+  ps_split_half: true     # off by default; costs a second PS pass
+```
+
+Each identity's cells are split into two disjoint halves, stratified by
+(guide class, target gene) so no target lands mostly in one half, and the
+**unchanged** implementation is run on each half independently. The two
+estimates are compared in `context_ps_split_half.csv`:
+
+| Column | Meaning |
+|---|---|
+| `mean_ps_fold_a`, `mean_ps_fold_b` | the score from each independent half |
+| `mean_ps_difference` | their difference |
+| `split_half_spearman` | rank agreement across targets within that identity |
+| `min_cells_used` | the halved per-target minimum used for the diagnostic |
+
+A score carried by real signal reproduces across halves; a score that mostly
+fits the cells that defined it does not. Read it as a **diagnostic of the
+circularity, not a corrected score** — the table says so in its own
+`interpretation` column, and the halved minima make these values noisier than
+the in-sample score they describe. Low agreement means the score is largely
+in-sample; it does not by itself mean the perturbation has no effect.
 
 ### 3. Exchangeability in the permutation null
 
@@ -58,6 +87,7 @@ that column.
 | `context_cross_comparison.csv` | global versus context-restricted response per target |
 | `context_calibration.csv` | the reference population behind each identity's scores |
 | `context_ps_score.csv` | PS summary per identity (when the `ps` extra is present) |
+| `context_ps_split_half.csv` | split-half replication of the PS score (`ps_split_half: true`) |
 | `context_lochness.csv` | lochNESS summary per identity |
 | `context_similarity.csv` | target × target phenotypic distance within each identity |
 | `context_phenotype_modules.csv` | phenotype clusters within each identity |

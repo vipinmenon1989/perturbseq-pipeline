@@ -57,6 +57,9 @@ class ContextScoreResults:
     distance: pd.DataFrame = field(default_factory=pd.DataFrame)
     #: One row per (target, cell type): PS summary, when the PS extra is present.
     ps: pd.DataFrame = field(default_factory=pd.DataFrame)
+    #: Split-half replication of the PS score: a diagnostic of its in-sample
+    #: circularity, never a corrected score.
+    ps_split_half: pd.DataFrame = field(default_factory=pd.DataFrame)
     #: One row per (target, cell type): lochNESS summary.
     lochness: pd.DataFrame = field(default_factory=pd.DataFrame)
     #: Target x target similarity per context, stacked long.
@@ -218,8 +221,9 @@ def context_ps_scores(expr: ad.AnnData, ctx: CellTypeContext, cfg: Config) -> Tu
         "different contexts come from different reference populations and are NOT on a common scale; "
         "compare them by rank, or use the shared-space distance for magnitude comparisons.",
         "The PS signature is derived from the same cells it scores. This circularity is inherent to the "
-        "existing implementation and is unchanged here; cross-fitted scoring is reported separately when "
-        "context_scores.ps_cross_fit is enabled.",
+        "existing implementation and is unchanged here. Enable context_scores.ps_split_half for a "
+        "split-half replication diagnostic that measures how far the in-sample score reproduces on "
+        "disjoint cells; it quantifies the circularity but does not remove it.",
     ]
     frames = []
     for cell_type in ctx.categories:
@@ -247,6 +251,139 @@ def context_ps_scores(expr: ad.AnnData, ctx: CellTypeContext, cfg: Config) -> Tu
         frames.append(frame)
         del sub
     out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    return out, notes
+
+
+def _stratified_halves(
+    targets: np.ndarray, classes: np.ndarray, seed: int
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Split cells into two disjoint halves, balanced within each (class, target).
+
+    Splitting at random over the whole context would let one half end up with
+    most of a target's cells, so the two halves would not be comparable. The
+    split is therefore stratified: every (guide class, target gene) group is
+    dealt alternately into the two halves.
+    """
+    rng = np.random.default_rng(seed)
+    fold = np.zeros(len(targets), dtype=np.int8)
+    key = pd.Series([f"{c}|{t}" for c, t in zip(classes, targets)])
+    for _, idx in key.groupby(key, observed=True).groups.items():
+        pos = np.asarray(idx, dtype=int)
+        rng.shuffle(pos)
+        fold[pos[1::2]] = 1
+    return fold == 0, fold == 1
+
+
+def context_ps_split_half(
+    expr: ad.AnnData, ctx: CellTypeContext, cfg: Config
+) -> Tuple[pd.DataFrame, List[str]]:
+    """Split-half replication of the PS score, exposing its in-sample circularity.
+
+    The PS signature is derived from the very cells it then scores. That
+    circularity belongs to the existing ``pertps`` implementation and is **not**
+    modified here: applying one half's signature to the other half would mean
+    reaching into a validated external method and redesigning it.
+
+    What this does instead is run the *unchanged* implementation twice, on two
+    disjoint stratified halves of each context, and report whether the two
+    independent estimates agree. A score carried by real signal reproduces
+    across halves; a score that mostly fits the cells that defined it does not.
+
+    This is a diagnostic of how much the circularity matters, not a correction
+    for it, and the output says so. Each half has about half the cells, so the
+    per-target minimum is halved as well and recorded in ``min_cells_used``.
+    """
+    from ..ps_score import compute_ps_scores
+
+    ccfg = cfg.context_scores
+    labels = ctx.labels.reindex(expr.obs_names).to_numpy()
+    klass_all = expr.obs[OBS_CLASS].astype(str).to_numpy()
+    target_all = expr.obs[OBS_TARGET].astype(str).to_numpy()
+    min_cells_half = max(10, int(ccfg.min_cells) // 2)
+    min_ctrl_half = max(10, int(ccfg.min_control_cells) // 2)
+    notes = [
+        "Split-half PS replication: the existing PS implementation was run independently on two "
+        "disjoint, stratified halves of each identity. Agreement between the halves measures how far "
+        "the in-sample PS score reproduces on cells that did not define its signature. Disagreement "
+        "indicates the score is substantially in-sample; it does NOT by itself mean the perturbation "
+        "has no effect.",
+        f"Each half carries about half the cells, so per-target minima were halved for this diagnostic "
+        f"(min_cells_per_target={min_cells_half}, min_control_cells={min_ctrl_half}). Split-half values "
+        "are therefore noisier than the reported in-sample score and are not a replacement for it.",
+    ]
+
+    rows: List[dict] = []
+    for cell_type in ctx.categories:
+        mask = labels == cell_type
+        n_ctrl = int(((klass_all == CLASS_NTC) & mask).sum())
+        if mask.sum() < ccfg.min_cells or n_ctrl < ccfg.min_control_cells:
+            continue
+        idx = np.flatnonzero(mask)
+        half_a, half_b = _stratified_halves(target_all[idx], klass_all[idx], ccfg.random_seed)
+        summaries = []
+        usable = True
+        for fold_name, fold_mask in (("a", half_a), ("b", half_b)):
+            sel = idx[fold_mask]
+            if len(sel) < min_cells_half or int((klass_all[sel] == CLASS_NTC).sum()) < min_ctrl_half:
+                notes.append(
+                    f"{cell_type}: split-half not attempted; fold {fold_name} has "
+                    f"{len(sel)} cells and {int((klass_all[sel] == CLASS_NTC).sum())} controls."
+                )
+                usable = False
+                break
+            sub = expr[sel].copy()
+            sub_cfg = copy.deepcopy(cfg)
+            sub_cfg.ps_score.enabled = True
+            sub_cfg.ps_score.min_cells_per_target = min_cells_half
+            sub_cfg.ps_score.min_control_cells = min_ctrl_half
+            sub_cfg.ps_score.compute_lda_umap = False
+            try:
+                result = compute_ps_scores(sub, sub_cfg)
+            except Exception as exc:  # pragma: no cover - optional extra may be absent
+                notes.append(f"Split-half PS failed for {cell_type} fold {fold_name}: {exc}")
+                usable = False
+                del sub
+                break
+            del sub
+            if result is None or result.summary.empty:
+                usable = False
+                break
+            summaries.append(result.summary.set_index("target_gene"))
+        if not usable or len(summaries) != 2:
+            continue
+        a, b = summaries
+        shared = sorted(set(a.index) & set(b.index))
+        if not shared:
+            notes.append(f"{cell_type}: no target scored in both halves; split-half not reportable.")
+            continue
+        va = a.loc[shared, "mean_ps"].astype(float)
+        vb = b.loc[shared, "mean_ps"].astype(float)
+        if len(shared) >= 3 and va.std() > 0 and vb.std() > 0:
+            rho = float(stats.spearmanr(va.to_numpy(), vb.to_numpy()).statistic)
+        else:
+            rho = float("nan")
+        for target in shared:
+            rows.append(
+                {
+                    "cell_type": cell_type,
+                    "target_gene": target,
+                    "n_cells_fold_a": int(a.loc[target, "n_perturbed_cells"]),
+                    "n_cells_fold_b": int(b.loc[target, "n_perturbed_cells"]),
+                    "mean_ps_fold_a": float(a.loc[target, "mean_ps"]),
+                    "mean_ps_fold_b": float(b.loc[target, "mean_ps"]),
+                    "mean_ps_difference": float(a.loc[target, "mean_ps"] - b.loc[target, "mean_ps"]),
+                    "split_half_spearman": rho,
+                    "n_targets_compared": int(len(shared)),
+                    "min_cells_used": int(min_cells_half),
+                    "statistical_scope": SCOPE_CONTEXT,
+                    "interpretation": (
+                        "diagnostic of in-sample circularity; not a corrected PS score"
+                    ),
+                }
+            )
+    out = pd.DataFrame(rows)
+    if not out.empty:
+        out = out.sort_values(["cell_type", "target_gene"]).reset_index(drop=True)
     return out, notes
 
 

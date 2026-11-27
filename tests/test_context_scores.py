@@ -249,3 +249,83 @@ def test_existing_distance_implementation_is_reused_not_reimplemented():
     # No local redefinition of the statistics.
     assert "def compute_energy_distance" not in source
     assert "def compute_mmd" not in source
+
+
+# ---------------------------------------------------------------------------
+# Split-half PS diagnostic: the PS signature is derived from the cells it
+# scores, and this measures how much that circularity matters.
+# ---------------------------------------------------------------------------
+
+
+def test_split_half_is_off_by_default():
+    assert Config().context_scores.ps_split_half is False
+
+
+def test_stratified_halves_are_disjoint_and_balanced():
+    """Every (class, target) group must be dealt evenly into the two halves.
+
+    A plain random split can hand one half most of a target's cells, which
+    would make the two PS estimates incomparable for the wrong reason.
+    """
+    from perturbseq_pipeline.cell_type.context_scores import _stratified_halves
+
+    targets = np.array(["A"] * 40 + ["B"] * 11 + ["ctrl"] * 25)
+    classes = np.array(["targeting"] * 51 + ["non_targeting_control"] * 25)
+    a, b = _stratified_halves(targets, classes, seed=7)
+
+    assert not (a & b).any(), "the halves overlap"
+    assert (a | b).all(), "some cell landed in neither half"
+    for value in ("A", "B", "ctrl"):
+        mask = targets == value
+        n_a, n_b = int((a & mask).sum()), int((b & mask).sum())
+        assert abs(n_a - n_b) <= 1, f"{value} split {n_a}/{n_b} is not balanced"
+
+
+def test_stratified_halves_are_deterministic():
+    from perturbseq_pipeline.cell_type.context_scores import _stratified_halves
+
+    targets = np.array(["A"] * 30 + ["B"] * 30)
+    classes = np.array(["targeting"] * 60)
+    first = _stratified_halves(targets, classes, seed=3)
+    second = _stratified_halves(targets, classes, seed=3)
+    assert np.array_equal(first[0], second[0])
+    assert not np.array_equal(first[0], _stratified_halves(targets, classes, seed=4)[0])
+
+
+def test_split_half_without_ps_score_is_reported_not_silent(basic):
+    """Asking for the diagnostic without the score it describes must say so."""
+    cfg = _cfg(ps_score=False, ps_split_half=True)
+    adata = basic.copy()
+    ctx, units = _prepare(adata, cfg)
+    stage = run_context_score_stage(adata, cfg, ctx=ctx, units=units)
+    assert "context_ps_split_half" not in stage.tables
+    assert any("ps_split_half" in note and "ps_score is false" in note for note in stage.notes)
+
+
+def test_split_half_table_is_labelled_a_diagnostic_not_a_score(basic):
+    """If the diagnostic runs, nothing in it may read as a corrected PS score."""
+    pytest.importorskip("pertps")
+    cfg = _cfg(ps_score=True, ps_split_half=True, min_cells=25, min_control_cells=25)
+    adata = basic.copy()
+    ctx, units = _prepare(adata, cfg)
+    stage = run_context_score_stage(adata, cfg, ctx=ctx, units=units)
+    table = stage.tables.get("context_ps_split_half")
+    if table is None or table.empty:
+        pytest.skip("no identity supported a split-half PS pass on this fixture")
+    assert {"mean_ps_fold_a", "mean_ps_fold_b", "split_half_spearman"} <= set(table.columns)
+    assert (table["statistical_scope"] == SCOPE_CONTEXT).all()
+    assert table["interpretation"].str.contains("not a corrected PS score").all()
+    # The folds are independent passes, so they must not be identical by construction.
+    assert not np.allclose(table["mean_ps_fold_a"], table["mean_ps_fold_b"])
+    assert any("does NOT by itself mean" in note for note in stage.notes)
+
+
+def test_ps_note_no_longer_promises_an_unimplemented_option():
+    """Regression: the note once advertised a flag that nothing read."""
+    import inspect
+
+    from perturbseq_pipeline.cell_type import context_scores
+
+    source = inspect.getsource(context_scores)
+    assert "ps_cross_fit" not in source
+    assert "ps_split_half" in source

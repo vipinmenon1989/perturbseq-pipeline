@@ -874,9 +874,11 @@ class ContextScoresConfig:
     lochness: bool = False
     #: Minimum cells before lochNESS is attempted inside one context.
     min_cells_for_lochness: int = 200
-    #: Report a cross-fitted PS score (signature and scoring on disjoint cells)
-    #: alongside the in-sample one, to expose the circularity.
-    ps_cross_fit: bool = False
+    #: Run the existing PS implementation on two disjoint, stratified halves of
+    #: each context and report whether the two estimates agree. The PS signature
+    #: is derived from the cells it scores; this measures how much that matters.
+    #: A diagnostic, not a corrected score. Costs a second PS pass.
+    ps_split_half: bool = False
     #: Phenotype clustering within each context.
     phenotype_modules: bool = True
     n_phenotype_modules: int = 4

@@ -396,7 +396,7 @@ context_scores:
   ps_score: false
   lochness: false
   min_cells_for_lochness: 200
-  ps_cross_fit: false
+  ps_split_half: false
   phenotype_modules: true
   n_phenotype_modules: 4
   linkage_method: average

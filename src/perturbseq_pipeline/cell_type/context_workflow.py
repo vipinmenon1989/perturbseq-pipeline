@@ -17,6 +17,7 @@ from .context_scores import (
     context_distance,
     context_lochness,
     context_ps_scores,
+    context_ps_split_half,
     context_similarity,
     cross_context_comparison,
     phenotype_modules_per_context,
@@ -81,6 +82,17 @@ def run_context_score_stage(
         if not results.ps.empty:
             stage.tables["context_ps_score"] = results.ps
 
+        if ccfg.ps_split_half:
+            results.ps_split_half, notes = context_ps_split_half(expr, ctx, cfg)
+            results.notes.extend(notes)
+            if not results.ps_split_half.empty:
+                stage.tables["context_ps_split_half"] = results.ps_split_half
+    elif ccfg.ps_split_half:
+        results.notes.append(
+            "context_scores.ps_split_half was requested but context_scores.ps_score is false: the "
+            "split-half diagnostic describes the PS score and is skipped when no PS score is computed."
+        )
+
     if ccfg.lochness:
         results.lochness, notes = context_lochness(expr, ctx, cfg)
         results.notes.extend(notes)
@@ -118,6 +130,11 @@ def run_context_score_stage(
         f"{len(results.distance)} (target, cell type) distance tests across {n_ctx} identities"
         + (f"; {len(results.ps)} PS rows" if not results.ps.empty else "")
         + (f"; {len(results.lochness)} lochNESS rows" if not results.lochness.empty else "")
+        + (
+            f"; {len(results.ps_split_half)} split-half PS rows"
+            if not results.ps_split_half.empty
+            else ""
+        )
     )
     logger.info("Context-specific scoring: %s", stage.status_note)
     return stage
