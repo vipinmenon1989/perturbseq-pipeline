@@ -318,7 +318,9 @@ ships with this repository, so the demo needs no download, no R and no Seurat.
 | Provenance | [`demo/organoid/dataset_manifest.yaml`](demo/organoid/dataset_manifest.yaml) |
 
 ```bash
-pip install -e ".[ps]"      # the 'ps' extra enables the PS score; the rest needs no extras
+# The demo configs correct for batch across organoid pools, so they need the
+# 'harmony' extra; 'ps' adds the per-cell PS score and its split-half diagnostic.
+pip install -e ".[harmony,ps]"
 
 perturbseq-pipeline run -c config/examples/choose_cell_type.yaml --cell-type
 perturbseq-pipeline run -c config/examples/organoid_choose.yaml  --organoid

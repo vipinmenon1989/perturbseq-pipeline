@@ -65,6 +65,9 @@ qc:
     enabled: false
 
 cluster:
+  # Batch correction across pools needs the 'harmony' extra:
+  #   pip install -e ".[harmony]"
+  # Set batch_key to null to skip it.
   batch_key: std_pool
 
 perturbation:

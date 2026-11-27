@@ -4,6 +4,10 @@ Real CHOOSE cerebral-organoid Perturb-seq data ships with this repository. No
 download, no R, no Seurat.
 
 ```bash
+# install: the demo configs correct for batch across pools (harmony) and
+# compute the PS score (ps). Both are optional extras of this package.
+pip install -e ".[harmony,ps]"
+
 # run it
 perturbseq-pipeline run -c config/examples/choose_cell_type.yaml --cell-type
 perturbseq-pipeline run -c config/examples/organoid_choose.yaml  --organoid
