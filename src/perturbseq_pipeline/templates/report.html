@@ -298,9 +298,9 @@ in <code>tables/pair_perturbation_by_target.csv</code>; per-target ECDFs in <cod
   t distribution of a penalised fit and the global-null membership permutation used by the membership
   regression is not reused &mdash; that null removes the main effects, so a pair with strong individual
   effects and no interaction would be judged against a null in which neither target does anything. Instead
-  the reduced model (no product term) is fitted and its residuals are sign-flipped within
-  {{ interactions.resampling_blocks }} over {{ interactions.n_resamples }} resamples, which holds every main
-  effect fixed and nulls only the interaction.
+  the reduced model (no product term) is fitted and its residuals are re-weighted with mean-zero
+  multipliers within {{ interactions.resampling_blocks }} over {{ interactions.n_resamples }} resamples,
+  which holds every main effect fixed and nulls only the interaction.
   Multiple testing: {{ interactions.multiple_testing_family }}, BH at
   {{ interactions.fdr_alpha }}.
 </div>

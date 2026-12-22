@@ -93,9 +93,27 @@ def convert(name: str, spec: dict, raw: Path, outdir: Path, manifest_dir: Path, 
     a = ad.read_h5ad(src)
     counts = a.raw.X if a.raw is not None else a.X
     counts = sparse.csr_matrix(counts)
-    var = a.raw.var.copy() if a.raw is not None else a.var.copy()
-    if var.shape[0] != counts.shape[1]:
-        var = a.var.copy()
+    # These published objects do not declare which var column is the index, so
+    # anndata reads '_index' as an ordinary column and leaves a positional index.
+    # Taking that index would silently turn every gene name into a number and make
+    # any cross-dataset comparison meaningless.
+    var = a.var.copy() if a.var.shape[0] == counts.shape[1] else a.raw.var.copy()
+
+    def _looks_numeric(values) -> bool:
+        return pd.Index(values).astype(str).str.fullmatch(r"\d+").all()
+
+    if _looks_numeric(var.index):
+        for column in ("features", "_index", "gene_symbols", "gene_ids"):
+            if column in var.columns and not _looks_numeric(var[column]):
+                log.info("[%s] using var[%r] as the gene index", name, column)
+                var = var.set_index(column)
+                break
+        else:
+            raise ValueError(
+                f"{src.name}: the gene index is positional ({list(var.index[:3])}) and no var column "
+                f"holds gene names (columns: {list(var.columns)})"
+            )
+    var = var.drop(columns=[c for c in ("_index",) if c in var.columns])
     log.info("[%s] %d cells x %d genes raw counts", name, counts.shape[0], counts.shape[1])
 
     detected = np.asarray((counts > 0).sum(axis=0)).ravel()

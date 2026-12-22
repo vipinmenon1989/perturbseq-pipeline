@@ -244,6 +244,7 @@ genetic_interactions:
   max_pair_collinearity: 0.9
   max_condition_number: 1000000.0
   max_burden_collinearity: 0.9
+  max_burden_vif_r2: 0.9
   replicate_key: null
   min_replicates: 2
   require_replicates: false
@@ -258,6 +259,7 @@ genetic_interactions:
   nuisance_min_cooccurrence: 10
   max_nuisance_targets: 50
   se_cluster_key: null
+  se_type: hc3
   inference: auto
   n_resamples: 200
   n_resample_blocks: 200

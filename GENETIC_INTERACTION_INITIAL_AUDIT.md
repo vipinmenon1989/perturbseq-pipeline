@@ -291,4 +291,29 @@ cd <worktree> && PYTHONPATH=$PWD/src \
   -m pytest tests -q -p no:cacheprovider
 ```
 
-__BASELINE_RESULT__
+```
+1 failed, 353 passed, 287 warnings in 1178.47s (0:19:38)
+FAILED tests/test_low_moi_golden.py::test_golden_file_is_current
+```
+
+**The one failure is pre-existing and environmental, not a code defect.** The
+committed golden file records
+
+```
+python 3.12.3 · anndata 0.13.4 · scanpy 1.12.4 · numpy 2.5.3 · pandas 3.0.6
+```
+
+and this environment is
+
+```
+python 3.11.15 · anndata 0.12.19 · scanpy 1.11.5 · numpy 2.4.6 · pandas 2.3.3
+```
+
+Twelve digests differ (clustering-dependent tables, `obs`, the structure listing
+and the Markdown report). The golden file was **not** regenerated: that would
+hide exactly the kind of change it exists to catch. Instead the digests were
+regenerated from the base commit *in this environment* and kept
+(`golden_main_digests.json`), so the branch can be compared against the true
+baseline rather than against a file written on a different stack. That
+comparison is the backward-compatibility evidence reported in
+`GENETIC_INTERACTION_FINAL_REPORT.md`.

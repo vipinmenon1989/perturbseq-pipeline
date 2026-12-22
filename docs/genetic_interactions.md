@@ -417,6 +417,9 @@ complex, a direct regulatory link, or a causal mechanism.
   the biological interpretation.
 * Knockdown efficiency is not modelled: a pair whose two targets differ in
   knockdown strength can depart from additivity for that reason alone.
+* For a very strong departure the two-sided tail underflows and `pval` / `fdr`
+  are written as exactly `0.0`. Read those as "below double precision"
+  (< 1e-300), not as a literal zero.
 
 ## 11. Reproducible examples
 

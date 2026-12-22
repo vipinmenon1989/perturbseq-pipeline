@@ -955,11 +955,6 @@ def _assemble_design(ctx: _Context, cfg: Config, a: str, b: str) -> Tuple[Option
 # Estimation
 # ===========================================================================
 
-#: Log-spaced grid of p-value thresholds on which the resampled null calls are
-#: counted, so the empirical FDR of the final call set can be read off after the
-#: global BH threshold is known without storing every null p-value.
-_NULL_GRID = np.concatenate([np.logspace(-10, 0, 101), [1.0]])
-
 #: Below this many resampling blocks the pair-level omnibus null is coarse.
 _MIN_BLOCKS_FOR_OMNIBUS = 10
 
@@ -1129,7 +1124,7 @@ def _fit_pair(
         se[start:stop] = se_block[2]
         for name, m in masks.items():
             group_means[name][start:stop] = Y[m].mean(axis=0) if m.any() else np.nan
-        # restricted null: reduced-model fit + sign-flipped residuals
+        # restricted null: reduced-model fit + multiplier-weighted residuals
         beta0 = fit0.coef(Y)
         # Restricted residuals, leverage-corrected (the HC3 form of the wild
         # bootstrap). Fitted residuals are shrunk by 1 - h_i; with a

@@ -445,7 +445,7 @@ def write_markdown_report(inputs: ReportInputs, path: Path) -> Path:
             "penalised fit, and the global-null membership permutation of the regression stage is not reused "
             "(it removes the main effects, which would make a pair with strong individual effects look "
             "interacting). The reduced model without the product term is fitted and its residuals are "
-            f"sign-flipped within {gi_ctx.get('resampling_blocks')} over {gi_ctx.get('n_resamples')} resamples, "
+            f"re-weighted with mean-zero multipliers within {gi_ctx.get('resampling_blocks')} over {gi_ctx.get('n_resamples')} resamples, "
             "so every main effect is held fixed and only the interaction is nulled; the resulting null "
             "calibrates the statistic (genomic control, `gc_lambda`).",
             "",
