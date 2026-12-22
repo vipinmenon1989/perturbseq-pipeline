@@ -72,14 +72,28 @@ separately.
 
 **Q7. How do I know the test is calibrated and not just plausible?**
 
-Three ways, all in the deliverables. (i) Synthetic scenarios with known truth:
-type I error 0.029–0.050 against a nominal 0.05 over 12 seeds, empirical FDR
-0.000–0.052 at BH 0.05, 95 % interval coverage 0.947–0.960. (ii) Negative-control
-pseudo-pairs on the real screens: each real target paired with a non-targeting
-guide, which has a genuine main effect and no interaction by construction; their
-p-value distribution is reported in `interaction_qc.csv` and plotted. (iii) The
-scenario with strong main effects and exactly zero interaction, which is the
-case that would break a naive null, makes essentially no calls.
+**On synthetic data only, and that distinction matters.** (i) Synthetic
+scenarios with known truth: type I error 0.029–0.050 against a nominal 0.05 over
+12 seeds, empirical FDR 0.000–0.052 at BH 0.05, 95 % interval coverage
+0.947–0.960 — independently reproduced against the shipped code at 0.045–0.052
+and 0.947–0.956. (ii) The scenario with strong main effects and exactly zero
+interaction, the case that would break a naive null, makes essentially no calls.
+
+**What is *not* available: calibration on real data.** An earlier draft of this
+answer offered the negative-control pseudo-pairs — each real target paired with a
+non-targeting guide — as a third line of evidence, on the grounds that they have
+a main effect and no interaction by construction. **That is wrong in a designed
+two-position library**, where carrying the NTC guide at position 2 *is* the event
+"no second gene there", so the "X only" arm is made of cells carrying X and some
+other gene. The contrast is a biological quantity, not a null, and its rejection
+rate is not a false-positive rate. Neither public library contains a valid null
+for a pair, so **real-data false-positive calibration is unmeasured** and no
+substitute number is offered. See §G and P1-1.
+
+What the real screens *do* supply is `gc_lambda` (Norman median 1.007, Wessels
+1.000): the resampling null agrees with the parametric reference. That is a
+weaker and different claim than a false-positive rate, and it is worth keeping
+the two apart.
 
 **Q8. Gaussian multipliers — why not the usual Rademacher signs?**
 
@@ -307,6 +321,31 @@ worked converters are in `scripts/public_datasets/`.
 
 ---
 
+**Q25b. If I re-run this next month, do I get the same numbers?**
+
+The estimates yes, the p-values **no** — and that is a defect, tracked as P1-6.
+
+Point estimates, standard errors and confidence intervals are bit-identical
+across runs; this was checked by running the same commit twice on Wessels and
+comparing all 121,694 hypotheses. But the per-pair bootstrap RNG is seeded from
+`abs(hash((target_a, target_b, seed)))`, and Python randomises the hash of
+strings **per process**, so `run.seed` does not actually control the resampling.
+The two runs gave 475 and 469 calls, with 12 flipping — about 2 % of the call
+set.
+
+The estimator is sound and the calibration results stand: Monte Carlo error at
+`n_resamples: 200` is expected, and the synthetic study averages over it. What
+is broken is *provenance* — a number quoted in a figure cannot be regenerated.
+Until it is fixed, set `PYTHONHASHSEED` before the run and the output becomes
+reproducible. The real fix is one line, but it moves every p-value, so it needs
+its own validation re-run rather than being slipped in quietly.
+
+It is worth saying how this was found: not by the test suite.
+`test_execution_is_deterministic` calls the stage twice in **one process**,
+where `hash()` is stable for that process's lifetime, so it passes. The defect
+only appears across processes, and only surfaced because the correction round
+re-ran the whole pipeline from two separate checkouts and diffed the tables.
+
 ## G. The honest limits
 
 * Pairwise only. Three-way and higher terms are out of scope here.
@@ -326,4 +365,6 @@ worked converters are in `scripts/public_datasets/`.
   substitute empirical number is offered.
 * **A single-construct pair measures a reagent, not a gene pair.** Read
   `interaction_scope` before any biological claim.
+* **Resampling output is not reproducible across runs** until P1-6 is fixed.
+  Estimates and intervals are; p-values and call sets are not.
 * One external dataset is one external dataset.

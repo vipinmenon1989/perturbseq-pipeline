@@ -506,12 +506,24 @@ reagent-distinct construct.
 
 ## 9. Publishing status
 
-Three commits on `feature/pairwise-genetic-interactions`:
+Seven commits on `feature/pairwise-genetic-interactions`:
 
 ```
 c359bdb  Add pairwise genetic interaction analysis stage
 7eccc7c  genetic interactions: calibration fixes found by the synthetic study   <- frozen for Wessels
 6675343  genetic interactions: validation on three public screens, docs and deliverables
+3254a59  final report: record the branch commits
+0f999a4  genetic interactions: show additive examples next to departures        <- tag phase12-frozen
+65333b7  docs: record the verified test counts
+2b6e2ed  Correct the scope, calibration and reproducibility claims              <- tag phase13-corrected
 ```
+
+`0f999a4` is the commit the independent Phase XII validation was run against,
+and it is tagged so the validated state stays addressable. `2b6e2ed` carries the
+corrections that validation asked for, as a single separate commit, so the
+estimator-unchanged claim can be checked by diffing those two tags. The review
+package for `2b6e2ed` — rationale, full diff, the re-runnable proof that every
+estimator function is byte-identical, and the real-data run comparison — is in
+`GeneticInteractionReview/correction_review_package/`.
 
 No other branch was touched; `main` was not modified and nothing was merged. No `gh` CLI is available on this machine, so a pull request cannot be opened programmatically; `git push --dry-run origin feature/pairwise-genetic-interactions` succeeds, so the branch can be pushed. The PR body is ready in `PULL_REQUEST.md`.
