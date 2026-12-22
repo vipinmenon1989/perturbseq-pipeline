@@ -5,7 +5,7 @@
 | Branch | `feature/pairwise-genetic-interactions` |
 | Base commit | `195fb8d7e6478dc9e79f0a9737951b0289113a2a` (`main`) |
 | Frozen for external validation | `7eccc7c65aaa66a999c1589f2c5cc24c21fd5bee` |
-| Head commit | `see `git log -1` on the branch (recorded at the end of this file)` |
+| Head commit | ``66753430b376702f8cc76ec16b17b2ec55285462`` |
 | Working tree | isolated `git worktree` at `…/perturbseq-pipeline-gi`; the primary checkout and its three uncommitted files were never touched |
 | Validation workspace | `/local/projects-t3/lilab/vmenon/PertTF-Virtual-Challeng-Weilab/GeneticInteractionValidation` |
 | Interpreter | conda env `perturbseq-pipeline` (Python 3.11.15, anndata 0.12.19, scanpy 1.11.5, numpy 2.4.6, pandas 2.3.3) |
@@ -412,4 +412,12 @@ pairs from two non-targeting guides, with a validation re-run) and **P2-1**
 
 ## 9. Publishing status
 
-The branch and its commits exist locally in the isolated worktree. No `gh` CLI is available on this machine, so a pull request cannot be opened programmatically; `git push --dry-run origin feature/pairwise-genetic-interactions` succeeds, so the branch can be pushed. The PR body is ready in `PULL_REQUEST.md`.
+Three commits on `feature/pairwise-genetic-interactions`:
+
+```
+c359bdb  Add pairwise genetic interaction analysis stage
+7eccc7c  genetic interactions: calibration fixes found by the synthetic study   <- frozen for Wessels
+6675343  genetic interactions: validation on three public screens, docs and deliverables
+```
+
+No other branch was touched; `main` was not modified and nothing was merged. No `gh` CLI is available on this machine, so a pull request cannot be opened programmatically; `git push --dry-run origin feature/pairwise-genetic-interactions` succeeds, so the branch can be pushed. The PR body is ready in `PULL_REQUEST.md`.
