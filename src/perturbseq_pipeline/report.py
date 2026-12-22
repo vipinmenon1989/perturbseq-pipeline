@@ -39,6 +39,7 @@ from .plots import (
     SECTION_QC,
     SECTION_DISTANCE,
     SECTION_DISTANCE_SPACE,
+    SECTION_GI,
     FigureRecord,
     FigureRegistry,
 )
@@ -102,6 +103,34 @@ def regression_formula(tables: Dict[str, pd.DataFrame]) -> str:
     if stratum and any(c.startswith(f"{stratum}=") for c in covs):
         terms.append(stratum)
     return "lognorm ~ " + " + ".join(terms)
+
+
+def interaction_context(tables: Dict[str, pd.DataFrame]) -> Optional[Dict[str, str]]:
+    """Report context for the genetic interaction stage, read from its QC table.
+
+    ``None`` when the stage did not run, which keeps the section out of the
+    report entirely rather than rendering an empty one.
+    """
+    qc = tables.get("interaction_qc")
+    if qc is None or qc.empty:
+        return None
+    ctx = dict(zip(qc["metric"].astype(str), qc["value"].astype(str)))
+    summary = tables.get("interaction_summary")
+    ctx["n_pairs_with_calls"] = str(
+        int(
+            (
+                summary[["n_significant_positive", "n_significant_negative"]].astype(int).sum(axis=1) > 0
+            ).sum()
+        )
+        if summary is not None and not summary.empty
+        else 0
+    )
+    ctx["scale_note"] = (
+        "log1p of library-size-normalised counts: the additive null is multiplicative in fold change"
+        if ctx.get("response_scale") == "lognorm"
+        else "library-size-normalised counts: the additive null is additive in expression difference"
+    )
+    return ctx
 
 
 def regression_stratum(tables: Dict[str, pd.DataFrame]) -> Optional[str]:
@@ -168,6 +197,7 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
         "modules": reg.by_section(SECTION_MODULES),
         "distance": reg.by_section(SECTION_DISTANCE),
         "distance_space": reg.by_section(SECTION_DISTANCE_SPACE),
+        "genetic_interactions": reg.by_section(SECTION_GI),
     }
     extras = reg.extras(SECTION_PER_GENE)
     enrich_extras = reg.extras(SECTION_ENRICH_PER_TARGET)
@@ -192,6 +222,9 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
             "skipped",
             "regression_design",
             "regression_summary",
+            "interaction_qc",
+            "interaction_summary",
+            "interaction_coverage",
             "manifest",
             "enrichment",
             "enrichment_pseudo_summary",
@@ -436,6 +469,7 @@ def build_report(inputs: ReportInputs, path: Path) -> Path:
         tables=tables_html,
         regression_ran=regression_ran(inputs.tables),
         regression_stratum=regression_stratum(inputs.tables),
+        interactions=interaction_context(inputs.tables),
         figures=figures,
         render_figure=lambda f: _render_figure(f, embed),
         controls_described=controls_described,

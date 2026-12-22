@@ -173,6 +173,9 @@ guides:
     guide_membership_obsm_key: guide_membership
     rank_profile_max_rank: 20
     ntc_pseudo_targets: true
+  precomputed:
+    obs_column: null
+    delimiter: ','
 cluster:
   target_sum: null
   n_top_genes: 3000
@@ -223,6 +226,49 @@ regression:
   fdr_alpha: 0.05
   fdr_scope: global
   min_abs_log2fc: 0.0
+genetic_interactions:
+  enabled: false
+  method: auto
+  max_order: 2
+  fdr_alpha: 0.05
+  ci_alpha: 0.05
+  response_scale: lognorm
+  genes: modules
+  pairs: null
+  max_pairs: 200
+  candidate_min_cooccurrence: 1
+  min_cells_single: 25
+  min_cells_joint: 25
+  min_cells_reference: 50
+  min_residual_df: 20
+  max_pair_collinearity: 0.9
+  max_condition_number: 1000000.0
+  max_burden_collinearity: 0.9
+  replicate_key: null
+  min_replicates: 2
+  require_replicates: false
+  min_cells_single_replicate: 10
+  min_cells_joint_replicate: 10
+  batch_key: lane_id
+  depth_covariate: true
+  n_guides_covariate: true
+  burden_sensitivity: true
+  burden_shift_warn: 0.1
+  ridge_alpha: 1.0
+  nuisance_min_cooccurrence: 10
+  max_nuisance_targets: 50
+  se_cluster_key: null
+  inference: auto
+  n_resamples: 200
+  n_resample_blocks: 200
+  resample_weights: gaussian
+  min_resample_blocks: 10
+  fdr_scope: global
+  min_abs_effect: 0.0
+  significance_table: all
+  negative_control_pairs: true
+  max_control_pairs: 20
+  seed: null
 enrichment:
   enabled: true
   cluster_key: leiden

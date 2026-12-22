@@ -374,6 +374,9 @@ class GuideConfig:
     multiplet: "GuideMultipletConfig" = field(default_factory=lambda: GuideMultipletConfig())
     #: High-MOI membership calling (``assignment_mode: high_moi``).
     high_moi: "HighMoiConfig" = field(default_factory=lambda: HighMoiConfig())
+    #: Input adapter for a published per-cell assignment
+    #: (``assignment_mode: precomputed_membership``).
+    precomputed: "PrecomputedMembershipConfig" = field(default_factory=lambda: PrecomputedMembershipConfig())
 
 
 # ===========================================================================
@@ -461,6 +464,160 @@ class RegressionConfig:
     fdr_scope: str = "global"
     #: A significant pair also needs ``|log2fc|`` above this.
     min_abs_log2fc: float = 0.0
+
+
+# ===========================================================================
+# Pairwise genetic interactions
+# ===========================================================================
+
+
+@dataclass
+class GeneticInteractionConfig:
+    """Pairwise genetic interaction analysis (``genetic_interactions.py``).
+
+    Estimates, for a pair of targets (A, B) and each downstream gene, the
+    departure of the joint response from the additive prediction built from the
+    two individual responses. Optional and off by default; when disabled the
+    rest of the pipeline is bit-for-bit unchanged.
+
+    Every default below is a scientific choice, not a convenience: the comment
+    on each field says what it is for and why that value.
+    """
+
+    #: Optional stage, off by default.
+    enabled: bool = False
+    #: ``auto`` resolves the design from the assignment mode and the observed
+    #: number of targets per cell and raises if the two disagree; ``designed``
+    #: (four experimental groups) and ``high_moi`` (random co-occurrence) force it.
+    method: str = "auto"
+    #: Only pairwise interactions are implemented. Three-way and higher terms
+    #: are deliberately out of scope; any other value is rejected.
+    max_order: int = 2
+    fdr_alpha: float = 0.05
+    #: Confidence level of the reported interval (0.05 = 95% CI).
+    ci_alpha: float = 0.05
+    #: ``lognorm`` (default): additivity on ``log1p`` normalised counts, i.e.
+    #: multiplicative additivity of fold changes, the same response the membership
+    #: regression uses. ``normalized``: additivity on normalised counts, the scale
+    #: on which "control 100, A 80, B 70, expected 50" is the additive prediction.
+    #: The two are different null hypotheses; the choice is recorded in every table.
+    response_scale: str = "lognorm"
+    #: Downstream genes: ``modules`` (the modules stage's selection, so the
+    #: interaction matrix is comparable with the effect matrix), ``hvg`` or ``all``.
+    genes: str = "modules"
+    #: Explicit candidate pairs as ``[[A, B], ...]``; ``null`` = derive them from
+    #: co-occurrence. Explicit pairs are still feasibility-checked and refused.
+    pairs: Optional[List[Any]] = None
+    #: Cap on automatically generated candidates, most co-observed first. Guards
+    #: the quadratic growth of all-by-all pairing on a large screen.
+    max_pairs: int = 200
+    #: A pair enters the coverage table once this many cells carry both targets.
+    #: It is deliberately below ``min_cells_joint`` so that under-covered pairs are
+    #: *reported as refused* instead of silently never considered.
+    candidate_min_cooccurrence: int = 1
+
+    # -- coverage and identifiability ------------------------------------
+    #: Minimum cells carrying exactly one member of the pair. Below ~25 cells a
+    #: pseudobulk group mean of a sparse gene is dominated by sampling noise.
+    min_cells_single: int = 25
+    #: Minimum cells carrying both members. The interaction is the smallest of the
+    #: four contrasts and is estimated from this group alone.
+    min_cells_joint: int = 25
+    #: Minimum cells carrying neither member (the reference arm).
+    min_cells_reference: int = 50
+    #: Minimum residual degrees of freedom after the design is built.
+    min_residual_df: int = 20
+    #: ``|phi|`` between the two membership vectors above which the main effects
+    #: and the interaction are not separable. 0.9 leaves the shared-variance
+    #: fraction below ~80%.
+    max_pair_collinearity: float = 0.9
+    #: Condition number of the pair's design matrix above which the fit is refused.
+    #: A ridge penalty must not be used to conceal structural non-identifiability.
+    max_condition_number: float = 1e6
+    #: ``|corr|`` between the product term and guide burden above which the pair is
+    #: CONFOUNDED: carrying two targets implies carrying more guides, so the two
+    #: can become indistinguishable.
+    max_burden_collinearity: float = 0.9
+
+    # -- replicates --------------------------------------------------------
+    #: obs column holding independent biological replicates. ``null`` = none, and
+    #: then all inference is explicitly within-screen. Lanes are **not**
+    #: replicates unless they really are; this is not defaulted to ``lane_id``.
+    replicate_key: Optional[str] = None
+    #: Replicates needed before replicate-level inference is attempted.
+    min_replicates: int = 2
+    #: Refuse (EXPLORATORY_ONLY) any pair without that replicate structure.
+    require_replicates: bool = False
+    #: Per replicate, cells needed in each single-perturbation and reference group.
+    min_cells_single_replicate: int = 10
+    #: Per replicate, cells needed in the joint group.
+    min_cells_joint_replicate: int = 10
+
+    # -- model -------------------------------------------------------------
+    #: obs column used as a fixed effect and, failing a replicate key, as the
+    #: resampling block.
+    batch_key: Optional[str] = "lane_id"
+    #: Include ``log(obs['total_counts'])``.
+    depth_covariate: bool = True
+    #: Include ``obs['n_guides_assigned']``. It is nearly collinear with the
+    #: product term by construction, so the stage always also reports the estimate
+    #: without it (``burden_sensitivity``) rather than assuming it is harmless.
+    n_guides_covariate: bool = True
+    burden_sensitivity: bool = True
+    #: Absolute shift in an interaction estimate when guide burden is dropped above
+    #: which the pair is flagged ``burden_sensitive``.
+    burden_shift_warn: float = 0.1
+    #: L2 penalty on the **nuisance** co-occurring target main effects in
+    #: ``high_moi`` mode. The focal pair's three columns are never penalised, so
+    #: the reported coefficient is not shrunk.
+    ridge_alpha: float = 1.0
+    #: In ``high_moi`` mode, a co-occurring target needs this many cells before it
+    #: is carried as its own nuisance column; the rest enter a burden count.
+    nuisance_min_cooccurrence: int = 10
+    #: Cap on nuisance main-effect columns per pair.
+    max_nuisance_targets: int = 50
+    #: obs column to cluster the robust standard errors on. ``null`` = cells.
+    se_cluster_key: Optional[str] = None
+
+    # -- inference ---------------------------------------------------------
+    #: ``auto``: replicate-level where available, otherwise the calibrated
+    #: resampling test. ``replicate`` / ``resample`` force one.
+    inference: str = "auto"
+    #: Restricted-null resamples. The null holds all main effects fixed and flips
+    #: the sign of the reduced-model residuals, so only the interaction is nulled.
+    n_resamples: int = 200
+    #: Resampling blocks when neither a replicate nor a batch key is usable. Cells
+    #: are assumed independent, so any partition is valid; blocks only make the
+    #: resampling cheap. More blocks bring the block variance estimate closer to
+    #: the cell-level one and give the pair-level statistic more degrees of
+    #: freedom, at a cost linear in this number.
+    n_resample_blocks: int = 200
+    #: Wild-bootstrap multipliers. ``gaussian`` (default) is required for the
+    #: pair-level omnibus: Rademacher signs have ``v^2 = 1`` exactly, which leaves
+    #: the diagonal of a sum-of-squares statistic constant across resamples and
+    #: collapses its null distribution. ``rademacher`` is available for the
+    #: gene-level test, where it has slightly better higher-moment behaviour.
+    resample_weights: str = "gaussian"
+    #: Batch levels needed before batches are used as resampling blocks.
+    min_resample_blocks: int = 10
+    #: BH family: ``global`` (all pair x gene hypotheses) or ``pair`` (genes within
+    #: a pair, which does **not** control false calls across pairs).
+    fdr_scope: str = "global"
+    #: A called gene also needs ``|interaction|`` above this.
+    min_abs_effect: float = 0.0
+    #: ``all`` writes every evaluated (pair, gene); ``significant_only`` writes the
+    #: calls. ``all`` can be very large on a wide gene selection.
+    significance_table: str = "all"
+
+    # -- negative controls --------------------------------------------------
+    #: Pair each real target with a non-targeting guide: a real main effect and,
+    #: by construction, no interaction. Their call rate is the stage's empirical
+    #: false-positive check. Separate BH family, never mixed into the real pairs.
+    negative_control_pairs: bool = True
+    max_control_pairs: int = 20
+
+    #: Random seed; ``null`` uses ``run.seed``.
+    seed: Optional[int] = None
 
 
 # ===========================================================================
@@ -1144,6 +1301,23 @@ class GuideFastqConfig:
 
 
 @dataclass
+class PrecomputedMembershipConfig:
+    """Input adapter for a published per-cell assignment
+    (``guides.assignment_mode: precomputed_membership``).
+
+    Used when the data ship a *call* rather than guide UMI counts. Nothing is
+    re-thresholded and no UMI count, guide efficiency or dominance ratio is
+    invented; see ``precomputed_membership.py``.
+    """
+
+    #: obs column holding the targets each cell carries, when the membership
+    #: matrices are not already in ``obsm``. ``null`` = the matrices must be there.
+    obs_column: Optional[str] = None
+    #: Separator between targets inside one ``obs_column`` value.
+    delimiter: str = ","
+
+
+@dataclass
 class HighMoiConfig:
     """Membership calling for high-MOI screens (``guides.assignment_mode: high_moi``).
 
@@ -1228,6 +1402,7 @@ class Config:
     perturbation: PerturbationConfig = field(default_factory=PerturbationConfig)
     knockdown_filter: KnockdownFilterConfig = field(default_factory=KnockdownFilterConfig)
     regression: RegressionConfig = field(default_factory=RegressionConfig)
+    genetic_interactions: GeneticInteractionConfig = field(default_factory=GeneticInteractionConfig)
     enrichment: EnrichmentConfig = field(default_factory=EnrichmentConfig)
     modules: ModulesConfig = field(default_factory=ModulesConfig)
     ps_score: PSScoreConfig = field(default_factory=PSScoreConfig)
@@ -1349,10 +1524,16 @@ class Config:
             raise ValueError("guides.unassigned_label and guides.ambiguous_label must be different")
         if guide_cfg.ntc_label in {guide_cfg.unassigned_label, guide_cfg.ambiguous_label}:
             raise ValueError("guides.ntc_label must differ from the unassigned and ambiguous labels")
-        if guide_cfg.assignment_mode not in ("single_guide", "dual_guide_pair", "pair", "high_moi"):
+        if guide_cfg.assignment_mode not in (
+            "single_guide",
+            "dual_guide_pair",
+            "pair",
+            "high_moi",
+            "precomputed_membership",
+        ):
             raise ValueError(
-                "guides.assignment_mode must be 'single_guide', 'pair', 'dual_guide_pair' or 'high_moi', "
-                f"got {guide_cfg.assignment_mode!r}"
+                "guides.assignment_mode must be 'single_guide', 'pair', 'dual_guide_pair', 'high_moi' or "
+                f"'precomputed_membership', got {guide_cfg.assignment_mode!r}"
             )
         hm = guide_cfg.high_moi
         if hm.method not in ("threshold", "knee"):
@@ -1428,8 +1609,11 @@ class Config:
         # Membership regression
         # ==============================================================
         reg = self.regression
-        if reg.enabled and self.guides.assignment_mode != "high_moi":
-            raise ValueError("regression.enabled needs guides.assignment_mode: high_moi")
+        if reg.enabled and self.guides.assignment_mode not in ("high_moi", "precomputed_membership"):
+            raise ValueError(
+                "regression.enabled needs guides.assignment_mode: high_moi (or precomputed_membership, "
+                "which writes the same membership contract)"
+            )
         if reg.genes not in ("modules", "hvg", "all"):
             raise ValueError(f"regression.genes must be 'modules', 'hvg' or 'all' (got {reg.genes!r})")
         if reg.min_cells < 1:
@@ -1444,6 +1628,94 @@ class Config:
             raise ValueError(f"regression.fdr_scope must be 'target' or 'global' (got {reg.fdr_scope!r})")
         if reg.min_abs_log2fc < 0:
             raise ValueError("regression.min_abs_log2fc must be >= 0")
+        # ==============================================================
+        # Pairwise genetic interactions
+        # ==============================================================
+        gi = self.genetic_interactions
+        if gi.method not in ("auto", "designed", "high_moi"):
+            raise ValueError(
+                f"genetic_interactions.method must be 'auto', 'designed' or 'high_moi' (got {gi.method!r})"
+            )
+        if gi.max_order != 2:
+            raise ValueError(
+                "genetic_interactions.max_order: only pairwise (2) interactions are implemented in this version "
+                f"(got {gi.max_order})"
+            )
+        if gi.genes not in ("modules", "hvg", "all"):
+            raise ValueError(f"genetic_interactions.genes must be 'modules', 'hvg' or 'all' (got {gi.genes!r})")
+        if gi.response_scale not in ("lognorm", "normalized"):
+            raise ValueError(
+                "genetic_interactions.response_scale must be 'lognorm' or 'normalized' "
+                f"(got {gi.response_scale!r})"
+            )
+        if gi.inference not in ("auto", "replicate", "resample"):
+            raise ValueError(
+                f"genetic_interactions.inference must be 'auto', 'replicate' or 'resample' (got {gi.inference!r})"
+            )
+        if gi.fdr_scope not in ("global", "pair"):
+            raise ValueError(f"genetic_interactions.fdr_scope must be 'global' or 'pair' (got {gi.fdr_scope!r})")
+        if gi.significance_table not in ("all", "significant_only"):
+            raise ValueError(
+                "genetic_interactions.significance_table must be 'all' or 'significant_only' "
+                f"(got {gi.significance_table!r})"
+            )
+        if not (0 < gi.fdr_alpha < 1):
+            raise ValueError("genetic_interactions.fdr_alpha must be in (0, 1)")
+        if not (0 < gi.ci_alpha < 1):
+            raise ValueError("genetic_interactions.ci_alpha must be in (0, 1)")
+        for name in (
+            "min_cells_single",
+            "min_cells_joint",
+            "min_cells_reference",
+            "min_cells_single_replicate",
+            "min_cells_joint_replicate",
+        ):
+            if getattr(gi, name) < 1:
+                raise ValueError(f"genetic_interactions.{name} must be >= 1")
+        if gi.min_residual_df < 1:
+            raise ValueError("genetic_interactions.min_residual_df must be >= 1")
+        if not (0 < gi.max_pair_collinearity < 1):
+            raise ValueError("genetic_interactions.max_pair_collinearity must be in (0, 1)")
+        if not (0 < gi.max_burden_collinearity < 1):
+            raise ValueError("genetic_interactions.max_burden_collinearity must be in (0, 1)")
+        if gi.max_condition_number <= 1:
+            raise ValueError("genetic_interactions.max_condition_number must be > 1")
+        if gi.ridge_alpha < 0:
+            raise ValueError("genetic_interactions.ridge_alpha must be >= 0")
+        if gi.min_replicates < 2:
+            raise ValueError("genetic_interactions.min_replicates must be >= 2 (one replicate gives no variance)")
+        if gi.require_replicates and not gi.replicate_key:
+            raise ValueError("genetic_interactions.require_replicates needs genetic_interactions.replicate_key")
+        if gi.inference == "replicate" and not gi.replicate_key:
+            raise ValueError("genetic_interactions.inference 'replicate' needs genetic_interactions.replicate_key")
+        if gi.n_resamples < 20:
+            raise ValueError(
+                "genetic_interactions.n_resamples must be >= 20: the resampling null calibrates the test statistic"
+            )
+        if gi.resample_weights not in ("gaussian", "rademacher"):
+            raise ValueError(
+                "genetic_interactions.resample_weights must be 'gaussian' or 'rademacher' "
+                f"(got {gi.resample_weights!r})"
+            )
+        if gi.n_resample_blocks < 2:
+            raise ValueError("genetic_interactions.n_resample_blocks must be >= 2")
+        if gi.candidate_min_cooccurrence < 1:
+            raise ValueError("genetic_interactions.candidate_min_cooccurrence must be >= 1")
+        if gi.max_pairs < 1:
+            raise ValueError("genetic_interactions.max_pairs must be >= 1")
+        if gi.max_nuisance_targets < 0:
+            raise ValueError("genetic_interactions.max_nuisance_targets must be >= 0")
+        if gi.min_abs_effect < 0:
+            raise ValueError("genetic_interactions.min_abs_effect must be >= 0")
+        if gi.pairs:
+            for item in gi.pairs:
+                if isinstance(item, str):
+                    if item.count(":") != 1:
+                        raise ValueError(
+                            f"genetic_interactions.pairs: {item!r} must be 'A:B' or a two-element list"
+                        )
+                elif not (isinstance(item, (list, tuple)) and len(item) == 2):
+                    raise ValueError(f"genetic_interactions.pairs: {item!r} must be a two-element list")
         # ==============================================================
         # Knockdown filter
         # ==============================================================

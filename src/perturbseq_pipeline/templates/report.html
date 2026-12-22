@@ -81,6 +81,7 @@
   <a href="#qc">1. Quality control</a>
   <a href="#clustering">2. Clustering</a>
   <a href="#perturbation">3. Perturbation strength</a>
+  {% if interactions %}<a href="#genetic_interactions">3c. Genetic interactions</a>{% endif %}
   {% if enrichment %}<a href="#enrichment">4. Cluster enrichment</a>{% endif %}
   {% if ps %}<a href="#ps">5. Per-cell response</a>{% endif %}
   {% if lochness %}<a href="#lochness">6. lochNESS</a>{% endif %}
@@ -277,6 +278,58 @@ in <code>tables/pair_perturbation_by_target.csv</code>; per-target ECDFs in <cod
 </p>
 {{ tables.regression_design }}
 <div class="scroll">{{ tables.regression_summary }}</div>
+{% endif %}
+
+{% if interactions %}
+<!-- ============ 3c. Pairwise genetic interactions ============ -->
+<h3 id="genetic_interactions">3c. Pairwise genetic interactions</h3>
+<p class="lede">
+  Every section above asks what <em>one</em> perturbation does. This one asks whether the response of a
+  cell carrying <em>two</em> targets is what the two individual responses predict. For a pair (A, B) and a
+  downstream gene the estimate is
+  <code>I = [Y(A+B) &minus; Y(A)] &minus; [Y(B) &minus; Y(reference)]</code>, the coefficient of the product
+  term in a model that also carries the two main effects, the covariates
+  (<code>{{ interactions.covariates }}</code>){% if interactions.design_mode == 'high_moi' %} and the main
+  effects of the targets that co-occur with the pair{% endif %}.
+  The response is <code>{{ interactions.response_scale }}</code> &mdash; {{ interactions.scale_note }}.
+</p>
+<div class="note">
+  <b>What the null is.</b> {{ interactions.null_model }}. P-values are <em>not</em> taken from the ordinary
+  t distribution of a penalised fit and the global-null membership permutation used by the membership
+  regression is not reused &mdash; that null removes the main effects, so a pair with strong individual
+  effects and no interaction would be judged against a null in which neither target does anything. Instead
+  the reduced model (no product term) is fitted and its residuals are sign-flipped within
+  {{ interactions.resampling_blocks }} over {{ interactions.n_resamples }} resamples, which holds every main
+  effect fixed and nulls only the interaction.
+  Multiple testing: {{ interactions.multiple_testing_family }}, BH at
+  {{ interactions.fdr_alpha }}.
+</div>
+<h4>Feasibility: which pairs can be asked about at all</h4>
+<p class="lede">
+  {{ interactions.n_candidate_pairs }} candidate pair(s);
+  {{ interactions.n_pairs_fitted }} fitted over {{ interactions.n_genes_evaluated }} genes
+  ({{ interactions.n_hypotheses }} hypotheses), {{ interactions.n_pairs_with_calls }} with at least one call.
+  A refused pair is recorded with its reason in <code>tables/interaction_coverage.csv</code> and is
+  <b>absent</b> from the effect matrix: it is never written as a zero interaction, and a pair that is not
+  called is not thereby shown to be additive.
+</p>
+<div class="scroll">{{ tables.interaction_coverage }}</div>
+{% for f in figures.genetic_interactions %}{{ render_figure(f) }}{% endfor %}
+<h4>Per-pair result</h4>
+<div class="scroll">{{ tables.interaction_summary }}</div>
+<h4>Stage diagnostics</h4>
+{{ tables.interaction_qc }}
+<div class="note">
+  <b>Limitations.</b> A departure from additivity on this response scale is a statistical statement about
+  the fitted null. It is not evidence of a physical interaction between the two gene products, of a direct
+  regulatory link, or of a causal mechanism, and the sign of the departure alone does not establish synergy,
+  antagonism, buffering or rescue &mdash; those also depend on the direction and size of the individual
+  effects, which are in <code>tables/interaction_significance.csv</code>.
+  {% if interactions.replicate_key == 'none' %}
+  There is no biological-replicate key in this run, so all inference here is within-screen: it treats cells
+  as the units and does not generalise to a new experiment.
+  {% endif %}
+</div>
 {% endif %}
 
 <!-- ===================== 4. Enrichment ===================== -->

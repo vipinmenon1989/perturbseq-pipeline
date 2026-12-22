@@ -730,6 +730,71 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
     else:
         status.mark("regression", STATUS_DISABLED, "regression.enabled: false", enabled=False)
     # =====================================================================
+    # Stage 5c: pairwise genetic interactions (optional)
+    # =====================================================================
+    interactions = None
+    if cfg.genetic_interactions.enabled:
+        from . import genetic_interactions as gi_mod
+
+        status.start("genetic_interactions")
+        logger.info("=== Stage 5c/14: pairwise genetic interactions ===")
+        try:
+            interactions = gi_mod.run_genetic_interactions(expr, cfg)
+        except Exception as exc:  # the stage must never take the rest of the run down
+            logger.exception("genetic interactions failed: %s", exc)
+            status.mark("genetic_interactions", STATUS_FAILED, str(exc))
+            warnings.append(f"Genetic interactions: stage failed - {exc}")
+            interactions = None
+        if interactions is not None:
+            _write_table(gi_mod.TABLE_COVERAGE, interactions.coverage, tabledir, table_paths)
+            _write_indexed_matrix(gi_mod.TABLE_EFFECTS, interactions.effect_matrix, "pair", tabledir, table_paths)
+            _write_table(gi_mod.TABLE_SIGNIFICANCE, interactions.significance, tabledir, table_paths)
+            _write_table(gi_mod.TABLE_SUMMARY, interactions.summary, tabledir, table_paths)
+            _write_table(gi_mod.TABLE_QC, interactions.qc, tabledir, table_paths)
+            tables[gi_mod.TABLE_QC] = interactions.qc
+            _table_for_report(
+                tables,
+                gi_mod.TABLE_SUMMARY,
+                interactions.summary,
+                large_mode=large_mode,
+                max_rows_large=cfg.scaling.report_preview_rows,
+            )
+            _table_for_report(
+                tables,
+                gi_mod.TABLE_COVERAGE,
+                interactions.coverage,
+                large_mode=large_mode,
+                max_rows_large=cfg.scaling.report_preview_rows,
+            )
+            plots_mod.plot_genetic_interactions(interactions, registry, cfg)
+            _collect("genetic interactions", cfg=cfg, large_mode=large_mode)
+            n_tested = int(interactions.info.get("n_tested_pairs", 0))
+            if n_tested == 0:
+                status.mark(
+                    "genetic_interactions",
+                    STATUS_SKIPPED,
+                    f"{interactions.info.get('n_candidate_pairs', 0)} candidate pair(s), none testable; "
+                    f"see tables/{gi_mod.TABLE_COVERAGE}.csv for the refusal reasons",
+                )
+            else:
+                status.mark(
+                    "genetic_interactions",
+                    STATUS_COMPLETED,
+                    f"{n_tested}/{interactions.info.get('n_candidate_pairs', 0)} pairs fitted "
+                    f"({interactions.info.get('design_mode')} design); "
+                    f"{interactions.info.get('n_significant_pairs_genes', 0)} significant (pair, gene) hypotheses",
+                )
+        elif status.status("genetic_interactions") != STATUS_FAILED:
+            status.mark(
+                "genetic_interactions",
+                STATUS_SKIPPED,
+                "no cell carries two or more targets, or no genes were selected; see the log",
+            )
+    else:
+        status.mark(
+            "genetic_interactions", STATUS_DISABLED, "genetic_interactions.enabled: false", enabled=False
+        )
+    # =====================================================================
     # Stage 6: enrichment
     # =====================================================================
     enrichment = None
@@ -1149,7 +1214,12 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
         guide_source_text=(
             "guide count matrix"
             if data.guide_source == "matrix"
-            else (f"pre-computed labels in obs[{cfg.input.guide_obs_column!r}]")
+            else (
+                "pre-computed perturbation assignment carried in the object "
+                "(guides.assignment_mode: precomputed_membership; no guide UMI counts)"
+                if data.guide_source == "precomputed_membership"
+                else f"pre-computed labels in obs[{cfg.input.guide_obs_column!r}]"
+            )
         ),
         outputs=outputs,
         module_status=module_status,

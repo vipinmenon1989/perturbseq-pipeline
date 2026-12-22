@@ -1,0 +1,91 @@
+# Pairwise genetic interactions — random high-MOI screen
+# =======================================================
+# Reference configuration, written against the guide-pooled CRISPRi sample of
+# Yao et al. 2024 (GSE221321 / GSM6858450, doi:10.1038/s41587-023-01964-9):
+# 600 targets over 24,192 cells, mean 2.5 targets per cell, two independent
+# biological replicates (Run_1 / Run_2).
+#
+# In a random high-MOI design the "A only", "B only" and "A+B" groups are
+# membership states, not experimental conditions, and which pairs happen to
+# co-occur often enough to be estimable is a property of the transduction, not
+# of the design. The stage therefore classifies every candidate pair before
+# estimating anything; on this dataset most pairs are refused, which is the
+# intended behaviour and the reportable result.
+
+run:
+  name: yao2024_guide_pooled_genetic_interactions
+  outdir: /local/projects-t3/lilab/vmenon/PertTF-Virtual-Challeng-Weilab/GeneticInteractionValidation/results/yao2024_guide_pooled
+  seed: 0
+
+input:
+  mode: h5ad
+  h5ad: /local/projects-t3/lilab/vmenon/PertTF-Virtual-Challeng-Weilab/GeneticInteractionValidation/processed/yao2024_KD_guide_pooled.h5ad
+  counts_layer: counts
+  species: human
+
+metadata:
+  require_for_multilane: false
+
+qc:
+  min_genes_per_cell: 200
+  min_genes_final: 200
+  max_pct_mt: 25
+  min_cells_per_gene: 20
+
+guides:
+  assignment_mode: precomputed_membership
+  ntc_label: non-targeting
+
+cluster:
+  n_top_genes: 2000
+  n_pcs: 50
+
+perturbation:
+  primary_control: ntc
+  min_cells_per_target: 25
+
+# The existing joint membership regression, unchanged: the benchmark for
+# individual perturbation effects that the interaction model extends.
+regression:
+  enabled: true
+  genes: modules
+  min_cells: 25
+  batch_key: lane_id
+  n_permutations: 10
+
+modules:
+  enabled: true
+  min_cells_per_perturbation: 25
+  program_enrichment:
+    enabled: false
+
+genetic_interactions:
+  enabled: true
+  method: high_moi
+  genes: modules
+  response_scale: lognorm
+  batch_key: lane_id
+  # Run_1 / Run_2 are independent biological replicates in this study, so
+  # replicate-level inference is available where coverage allows it.
+  replicate_key: biological_replicate
+  min_replicates: 2
+  require_replicates: false
+  min_cells_single: 25
+  min_cells_joint: 25
+  min_cells_reference: 50
+  candidate_min_cooccurrence: 1
+  max_pairs: 200
+  nuisance_min_cooccurrence: 10
+  max_nuisance_targets: 50
+  ridge_alpha: 1.0
+  n_resamples: 200
+  n_guides_covariate: true
+  burden_sensitivity: true
+  negative_control_pairs: true
+  significance_table: all
+
+report:
+  title: "Yao 2024 guide-pooled high-MOI (GSM6858450) — pairwise genetic interactions"
+
+output:
+  write_unfiltered_h5ad: false
