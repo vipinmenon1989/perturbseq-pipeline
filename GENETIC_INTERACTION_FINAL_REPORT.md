@@ -97,22 +97,21 @@ PYTHONPATH=$PWD/src /local/.../envs/perturbseq-pipeline/bin/python -m pytest tes
 ```
 
 ```
-2 failed, 402 passed, 291 warnings in 1126.41s (0:18:46)
+1 failed, 403 passed, 291 warnings in 960.33s (0:16:00)
 FAILED tests/test_low_moi_golden.py::test_golden_file_is_current
-FAILED tests/test_unified_pipeline.py::test_default_yaml_matches_schema
 ```
+
+plus a targeted re-run of the three modules touched by the last figure change
+(`test_genetic_interactions`, `test_report_markdown`, `test_pair_mode_pipeline`):
+**53 passed**.
 
 404 collected tests, of which **48 are new** — 44 test functions in
 `tests/test_genetic_interactions.py`, one of them parametrised over five effect
-sizes, plus the generator `tests/make_synthetic_gi.py`. Both failures were resolved or
-explained:
-
-* `test_default_yaml_matches_schema` failed because `config/default.yaml` is a
-  committed snapshot of `Config()` and two fields (`se_type`,
-  `max_burden_vif_r2`) were added after the previous regeneration. The snapshot
-  was regenerated — it is a generated artefact, not a behavioural reference.
-  **Re-run: passes.**
-* `test_golden_file_is_current` is pre-existing; see below.
+sizes, plus the generator `tests/make_synthetic_gi.py`. The single failure is pre-existing; see below. An earlier run also failed
+`test_default_yaml_matches_schema`, because `config/default.yaml` is a committed
+snapshot of `Config()` and two fields (`se_type`, `max_burden_vif_r2`) were added
+after the previous regeneration. The snapshot was regenerated — it is a
+generated artefact, not a behavioural reference — and it now passes.
 
 No test was weakened, skipped or rewritten to obtain a pass, and no golden
 output was regenerated to conceal a change.
