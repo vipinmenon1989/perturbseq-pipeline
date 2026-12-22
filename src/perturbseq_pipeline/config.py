@@ -225,6 +225,12 @@ class QCConfig:
 # ===========================================================================
 
 
+#: Every accepted ``guides.assignment_mode``. ``pair`` is an alias of
+#: ``dual_guide_pair``; ``precomputed_membership`` takes a published per-cell
+#: call instead of guide UMI counts.
+ASSIGNMENT_MODES = ("single_guide", "pair", "dual_guide_pair", "high_moi", "precomputed_membership")
+
+
 @dataclass
 class GuideConfig:
     """Guide-calling and guide-to-target mapping rules.
@@ -538,6 +544,14 @@ class GeneticInteractionConfig:
     #: CONFOUNDED: carrying two targets implies carrying more guides, so the two
     #: can become indistinguishable.
     max_burden_collinearity: float = 0.9
+    #: Fraction of the guide-burden column explained by the rest of the design
+    #: above which the burden covariate is dropped from that pair's model (0.9 is
+    #: a variance inflation factor of 10, the conventional cutoff). Once the
+    #: pair's targets and their co-occurring neighbours are in the model, burden
+    #: is close to their row sum; keeping it then adds no information and
+    #: measurably degrades calibration. Every drop is recorded per pair
+    #: (``burden_dropped_collinear``) and counted in ``interaction_qc.csv``.
+    max_burden_vif_r2: float = 0.9
 
     # -- replicates --------------------------------------------------------
     #: obs column holding independent biological replicates. ``null`` = none, and
@@ -578,6 +592,12 @@ class GeneticInteractionConfig:
     max_nuisance_targets: int = 50
     #: obs column to cluster the robust standard errors on. ``null`` = cells.
     se_cluster_key: Optional[str] = None
+    #: Robust standard error: ``hc3`` (default) divides each residual by
+    #: ``1 - leverage`` before squaring. A pair with few double-perturbation cells
+    #: puts high leverage on them, and the uncorrected ``hc1`` form underestimates
+    #: the product term's error by about ten per cent, which shows up directly as
+    #: an inflated type I error. ``hc1`` is kept for comparison.
+    se_type: str = "hc3"
 
     # -- inference ---------------------------------------------------------
     #: ``auto``: replicate-level where available, otherwise the calibrated
@@ -1524,16 +1544,11 @@ class Config:
             raise ValueError("guides.unassigned_label and guides.ambiguous_label must be different")
         if guide_cfg.ntc_label in {guide_cfg.unassigned_label, guide_cfg.ambiguous_label}:
             raise ValueError("guides.ntc_label must differ from the unassigned and ambiguous labels")
-        if guide_cfg.assignment_mode not in (
-            "single_guide",
-            "dual_guide_pair",
-            "pair",
-            "high_moi",
-            "precomputed_membership",
-        ):
+        if guide_cfg.assignment_mode not in ASSIGNMENT_MODES:
             raise ValueError(
-                "guides.assignment_mode must be 'single_guide', 'pair', 'dual_guide_pair', 'high_moi' or "
-                f"'precomputed_membership', got {guide_cfg.assignment_mode!r}"
+                "guides.assignment_mode must be one of "
+                + ", ".join(repr(m) for m in ASSIGNMENT_MODES)
+                + f", got {guide_cfg.assignment_mode!r}"
             )
         hm = guide_cfg.high_moi
         if hm.method not in ("threshold", "knee"):
@@ -1678,6 +1693,8 @@ class Config:
             raise ValueError("genetic_interactions.max_pair_collinearity must be in (0, 1)")
         if not (0 < gi.max_burden_collinearity < 1):
             raise ValueError("genetic_interactions.max_burden_collinearity must be in (0, 1)")
+        if not (0 < gi.max_burden_vif_r2 < 1):
+            raise ValueError("genetic_interactions.max_burden_vif_r2 must be in (0, 1)")
         if gi.max_condition_number <= 1:
             raise ValueError("genetic_interactions.max_condition_number must be > 1")
         if gi.ridge_alpha < 0:
@@ -1692,6 +1709,8 @@ class Config:
             raise ValueError(
                 "genetic_interactions.n_resamples must be >= 20: the resampling null calibrates the test statistic"
             )
+        if gi.se_type not in ("hc1", "hc3"):
+            raise ValueError(f"genetic_interactions.se_type must be 'hc1' or 'hc3' (got {gi.se_type!r})")
         if gi.resample_weights not in ("gaussian", "rademacher"):
             raise ValueError(
                 "genetic_interactions.resample_weights must be 'gaussian' or 'rademacher' "

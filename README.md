@@ -158,14 +158,52 @@ perturbation-analysis approaches available in
 this pipeline is integrated into the unified Perturb-seq workflow described
 here.
 
-**11 · Master perturbation table** *(optional)*
+**11 · Pairwise genetic interactions** *(optional)*
+Sections 4 to 10 all ask what *one* perturbation does. This one asks whether the
+response of a cell carrying *two* targets is what the two individual responses
+predict. For a pair (A, B) and each downstream gene it estimates
+
+```
+I = [ Y(A+B) − Y(A) ] − [ Y(B) − Y(reference) ]
+```
+
+as the product-term coefficient of a model that also carries both main effects,
+the covariates, and — in a random high-MOI screen — the main effects of the
+targets that co-occur with the pair. Two designs go through one estimator:
+`designed` (four experimental groups, as in a dual-guide combinatorial library)
+and `high_moi` (membership states, where "A only" means *carries A, not B*).
+
+Three things make it a *statistical* stage rather than a table of numbers:
+
+* **It refuses.** Every candidate pair is classified from the design alone,
+  before any expression value is read — `TESTABLE`, `EXPLORATORY_ONLY`,
+  `INSUFFICIENT_COVERAGE`, `NOT_IDENTIFIABLE`, `CONFOUNDED`,
+  `NO_VALID_REFERENCE`, `NOT_SUPPORTED` — with the reason recorded. A refused
+  pair is **absent** from the effect matrix, never written as a zero
+  interaction, and a ridge penalty is never used to make a non-identifiable
+  pair finite.
+* **The null keeps the main effects.** The global-null permutation of the
+  membership regression is *not* reused: it removes every perturbation effect,
+  so a pair with strong individual effects and no interaction would look
+  interacting. Instead the reduced model (no product term) is fitted and its
+  residuals are re-weighted per resampling block, nulling only the interaction.
+* **The scale is stated.** `response_scale: lognorm` (default) tests
+  multiplicative additivity of fold changes; `normalized` tests additivity of
+  expression differences. These are different hypotheses, and every output row
+  carries which one was used.
+
+Off by default. See [docs/genetic_interactions.md](docs/genetic_interactions.md)
+and the two example configs (`config/example_genetic_interactions_*.yaml`).
+
+**12 · Master perturbation table** *(optional)*
 `tables/perturbation_meta.csv` joins the target-level results of sections 4
 and 6 to 10 into one table, with the atlas, PS-versus-distance and module
 concordance figures.
 
-Stages 5 to 11 are enabled per section (`enrichment.enabled`,
+Stages 5 to 12 are enabled per section (`enrichment.enabled`,
 `modules.enabled`, `ps_score.enabled`, `lochness.enabled`,
-`distance.enabled`, `distance_space.enabled`, `meta_analysis.enabled`). The
+`distance.enabled`, `distance_space.enabled`,
+`genetic_interactions.enabled`, `meta_analysis.enabled`). The
 defaults keep a run light: cluster enrichment and the master table are on,
 the other five are off until the config enables them (the demo config turns
 on PS score, lochNESS and modules). A disabled stage writes nothing and

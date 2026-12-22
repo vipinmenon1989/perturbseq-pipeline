@@ -230,8 +230,10 @@ class _Membership:
     source: str
     #: How the reference group was defined (for the report).
     reference_definition: str
-    #: Targets carried per cell.
+    #: Targets carried per cell (real targets only).
     n_targets: np.ndarray
+    #: True for the columns appended as negative-control pseudo-targets.
+    pseudo_mask: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
 
     @property
     def n_cells(self) -> int:
@@ -342,6 +344,7 @@ def build_membership(expr: ad.AnnData, cfg: Config) -> _Membership:
     )
     return _Membership(
         matrix=M,
+        pseudo_mask=np.zeros(len(targets), dtype=bool),
         targets=[str(t) for t in targets],
         carrier_mask=carrier,
         reference_mask=reference,
@@ -738,9 +741,18 @@ def _assemble_design(ctx: _Context, cfg: Config, a: str, b: str) -> Tuple[Option
         # Nuisance main effects: the targets that actually co-occur with the focal
         # pair. Keeping all targets would make every pair's design as wide as the
         # whole screen; the targets a pair never meets cannot confound it.
-        sub = sparse.csc_matrix(mem.matrix[rows])
+        # Only *real* targets are nuisance candidates and only they count towards the
+        # burden term. The negative-control pseudo-targets appended for calibration
+        # are columns of the same matrix; letting them through would, in a screen
+        # where control guides sit only in the reference cells, turn the burden
+        # column into a reference-group indicator and change the estimand.
+        real_cols = np.flatnonzero(~mem.pseudo_mask) if mem.pseudo_mask.size else np.arange(len(mem.targets))
+        focal_pos = {mem.targets.index(a), mem.targets.index(b)}
+        keep_cols = np.array(sorted(set(real_cols.tolist()) | focal_pos), dtype=np.int64)
+        sub = sparse.csc_matrix(sparse.csc_matrix(mem.matrix)[:, keep_cols][rows])
+        col_target = [mem.targets[j] for j in keep_cols]
         occ = np.asarray(sub.sum(axis=0)).ravel()
-        focal = {mem.targets.index(a), mem.targets.index(b)}
+        focal = {col_target.index(a), col_target.index(b)}
         either = (xa > 0) | (xb > 0)
         co = np.asarray(sparse.csc_matrix(sub[either]).sum(axis=0)).ravel()
         ranked = [
@@ -758,7 +770,7 @@ def _assemble_design(ctx: _Context, cfg: Config, a: str, b: str) -> Tuple[Option
             if np.ptp(col) == 0:
                 continue
             cols.append(col)
-            names.append(f"nuisance[{mem.targets[j]}]")
+            names.append(f"nuisance[{col_target[j]}]")
             penalty.append(float(gcfg.ridge_alpha))
             modelled = modelled + col
             n_nuisance += 1
@@ -788,9 +800,22 @@ def _assemble_design(ctx: _Context, cfg: Config, a: str, b: str) -> Tuple[Option
     # information; removing it is not the same as hiding a non-identifiable pair,
     # which is why the focal columns are scanned first and never dropped.
     n_focal = 3
-    structural = [i for i, nm in enumerate(names) if nm == "intercept" or nm in ctx.covariate_names]
-    nuisance_idx = [i for i in range(X.shape[1]) if i >= n_focal and i not in structural]
-    scan = list(range(n_focal)) + structural + nuisance_idx
+    # Scan order decides which column is dropped when two are aliased. The focal
+    # three go first and are never dropped. Guide burden goes **last**: it is close
+    # to the row sum of the membership matrix by construction, so if it is aliased
+    # with the targets it must be the one that goes -- letting it absorb a target's
+    # main effect would be exactly the confounding this stage is meant to expose.
+    burden_names = {"n_guides_assigned"}
+    structural = [
+        i
+        for i, nm in enumerate(names)
+        if (nm == "intercept" or nm in ctx.covariate_names) and nm not in burden_names
+    ]
+    burden_idx = [i for i, nm in enumerate(names) if nm in burden_names]
+    nuisance_idx = [
+        i for i in range(X.shape[1]) if i >= n_focal and i not in structural and i not in burden_idx
+    ]
+    scan = list(range(n_focal)) + structural + nuisance_idx + burden_idx
     kept = sorted(_independent_columns(X, scan))
     if any(i not in kept for i in range(n_focal)):
         return (
@@ -812,6 +837,37 @@ def _assemble_design(ctx: _Context, cfg: Config, a: str, b: str) -> Tuple[Option
         penalty_vec = penalty_vec[kept]
         names = [names[i] for i in kept]
     diagnostics["n_dropped_columns"] = float(n_dropped)
+    # --- guide burden: drop it when it adds nothing but instability -------
+    # obs['n_guides_assigned'] is close to the row sum of the membership matrix by
+    # construction. Once the pair's targets and their co-occurring neighbours are
+    # all in the model, the burden column can be almost a linear function of them.
+    # Keeping it then adds no information and measurably degrades calibration (on
+    # the synthetic high-MOI scenario the type I error went from 0.047 to 0.072),
+    # so above max_burden_vif_r2 it is dropped and the drop is recorded.
+    diagnostics["burden_r2_on_design"] = float("nan")
+    diagnostics["burden_dropped_collinear"] = 0.0
+    if "n_guides_assigned" in names:
+        j = names.index("n_guides_assigned")
+        other = [i for i in range(X.shape[1]) if i != j]
+        y = X[:, j]
+        Z = X[:, other]
+        coef, *_ = np.linalg.lstsq(Z, y, rcond=None)
+        ss_tot = float(((y - y.mean()) ** 2).sum())
+        r2 = 1.0 - float(((y - Z @ coef) ** 2).sum()) / ss_tot if ss_tot > 0 else 1.0
+        diagnostics["burden_r2_on_design"] = r2
+        if r2 > float(gcfg.max_burden_vif_r2):
+            logger.info(
+                "genetic_interactions: %s:%s - guide burden is %.1f%% explained by the rest of the design "
+                "(> max_burden_vif_r2 %.2f); dropped",
+                a,
+                b,
+                100 * r2,
+                gcfg.max_burden_vif_r2,
+            )
+            X = X[:, other]
+            penalty_vec = penalty_vec[other]
+            names = [names[i] for i in other]
+            diagnostics["burden_dropped_collinear"] = 1.0
     # --- conditioning ------------------------------------------------------
     try:
         sv = linalg.svdvals(X)
@@ -928,6 +984,10 @@ class _Fit:
         # Row of A^-1 for each reported coefficient, pushed through X once.
         self.report = [0, 1, interaction_col]
         self.W = X @ self.Ainv[self.report, :].T  # n x 3
+        # Leverages of the smoother X A^-1 X', for the HC3 correction. The product
+        # column of an unbalanced pair puts high leverage on the few double cells,
+        # and HC1 then underestimates its standard error.
+        self.leverage = np.clip(np.einsum("ij,ij->i", X @ self.Ainv, X), 0.0, 0.999)
 
     def coef(self, Y: np.ndarray) -> np.ndarray:
         return linalg.cho_solve(self.factor, self.X.T @ Y, check_finite=False)
@@ -935,21 +995,33 @@ class _Fit:
     def residuals(self, Y: np.ndarray, beta: np.ndarray) -> np.ndarray:
         return Y - self.X @ beta
 
-    def robust_se(self, E: np.ndarray, clusters: Optional[np.ndarray]) -> np.ndarray:
-        """HC1 (or cluster-robust CR1) standard errors of the three reported coefficients."""
-        n, p = self.n, self.p
-        if clusters is None:
-            S = (self.W**2).T @ (E**2)  # 3 x G
+    def robust_se(self, E: np.ndarray, clusters: Optional[np.ndarray], se_type: str = "hc3") -> np.ndarray:
+        """Heteroscedasticity-robust standard errors of the three reported coefficients.
+
+        ``hc3`` (default) divides each residual by ``1 - h_i`` before squaring.
+        In a pair with few double-perturbation cells the product column carries
+        high leverage there, and the uncorrected ``hc1`` form underestimates its
+        standard error by roughly ten per cent, which shows up directly as an
+        inflated type I error. ``clusters`` switches to the cluster-robust form.
+        """
+        n = self.n
+        if se_type == "hc3":
+            Eadj = E / (1.0 - self.leverage)[:, None]
+            scale = 1.0
+        else:
+            Eadj = E
             scale = n / max(n - self.df_model, 1.0)
+        if clusters is None:
+            S = (self.W**2).T @ (Eadj**2)  # 3 x G
         else:
             levels = np.unique(clusters)
             S = np.zeros((3, E.shape[1]))
             for lev in levels:
                 sel = clusters == lev
-                Z = self.W[sel].T @ E[sel]  # 3 x G
+                Z = self.W[sel].T @ Eadj[sel]
                 S += Z**2
             c = levels.size
-            scale = (c / max(c - 1.0, 1.0)) * ((n - 1.0) / max(n - self.df_model, 1.0))
+            scale = scale * (c / max(c - 1.0, 1.0))
         return np.sqrt(np.maximum(S * scale, 0.0))
 
 
@@ -1032,7 +1104,10 @@ def _fit_pair(
     null_t = np.empty((B, G), dtype=np.float32)
     effect_no_burden = None
     fit_nb = None
-    if gcfg.burden_sensitivity and "n_guides_assigned" in design.col_names:
+    #: When the burden column was dropped as collinear the primary model already is
+    #: the model without it, so the sensitivity estimate is the primary estimate.
+    burden_in_design = "n_guides_assigned" in design.col_names
+    if gcfg.burden_sensitivity and burden_in_design:
         drop = design.col_names.index("n_guides_assigned")
         keep_nb = [j for j in range(X.shape[1]) if j != drop]
         try:
@@ -1047,7 +1122,7 @@ def _fit_pair(
         Y = _dense_chunk(ctx, block, slice(start, stop))
         beta = fit.coef(Y)
         E = fit.residuals(Y, beta)
-        se_block = fit.robust_se(E, se_clusters)
+        se_block = fit.robust_se(E, se_clusters, str(gcfg.se_type))
         effect[start:stop] = beta[k]
         main_a[start:stop] = beta[0]
         main_b[start:stop] = beta[1]
@@ -1056,7 +1131,12 @@ def _fit_pair(
             group_means[name][start:stop] = Y[m].mean(axis=0) if m.any() else np.nan
         # restricted null: reduced-model fit + sign-flipped residuals
         beta0 = fit0.coef(Y)
-        r = Y - fit0.X @ beta0
+        # Restricted residuals, leverage-corrected (the HC3 form of the wild
+        # bootstrap). Fitted residuals are shrunk by 1 - h_i; with a
+        # near-collinear nuisance column (guide burden is close to the membership
+        # row sum) the leverages are large, the uncorrected residuals make the
+        # null too narrow, and the test becomes anti-conservative.
+        r = (Y - fit0.X @ beta0) / (1.0 - fit0.leverage)[:, None]
         Q = np.zeros((n_blocks, stop - start))
         wr = r * w[:, None]
         for bi, lev in enumerate(block_levels):
@@ -1068,6 +1148,8 @@ def _fit_pair(
             beta_nb = fit_nb.coef(Y)
             effect_no_burden[start:stop] = beta_nb[fit_nb.k]
         del Y, E, beta, beta0, r, wr, Q, null_beta
+    if effect_no_burden is None and gcfg.burden_sensitivity and ctx.n_guides is not None:
+        effect_no_burden = effect.copy()
     tstat = _t_stat(effect, se)
     out = _PairFit(
         effect=effect,
@@ -1198,6 +1280,7 @@ def _add_pseudo_targets(expr: ad.AnnData, cfg: Config, mem: _Membership) -> List
         return []
     mem.matrix = sparse.csc_matrix(sparse.hstack([mem.matrix, sparse.csc_matrix(np.column_stack(cols))]))
     mem.targets = list(mem.targets) + names
+    mem.pseudo_mask = np.concatenate([mem.pseudo_mask, np.ones(len(names), dtype=bool)])
     return names
 
 
@@ -1684,6 +1767,26 @@ def _qc_table(
     else:
         rows.append(("n_negative_control_pairs", 0))
     # --- guide-burden sensitivity -----------------------------------------
+    if not coverage.empty and "burden_dropped_collinear" in coverage.columns:
+        real_cov = coverage[~coverage["is_negative_control_pair"]]
+        rows.append(
+            (
+                "burden_dropped_collinear_pairs",
+                int(real_cov["burden_dropped_collinear"].fillna(0).sum()),
+            )
+        )
+        r2 = pd.to_numeric(real_cov["burden_r2_on_design"], errors="coerce").dropna()
+        if len(r2):
+            rows.append(("burden_r2_on_design_median", float(r2.median())))
+            rows.append(("burden_r2_on_design_max", float(r2.max())))
+            rows.append(
+                (
+                    "burden_collinearity_note",
+                    "obs['n_guides_assigned'] is close to the membership row sum by construction. Above "
+                    f"max_burden_vif_r2 ({gcfg.max_burden_vif_r2}) it is dropped from that pair's model: it "
+                    "adds no information there and degrades calibration.",
+                )
+            )
     shifts = [
         float(np.nanmax(np.abs(fit.effect_no_burden - fit.effect)))
         for _, fit, _ in fits.values()

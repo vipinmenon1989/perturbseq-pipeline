@@ -468,16 +468,18 @@ def test_response_scale_changes_the_estimand():
 
 
 def test_burden_sensitivity_is_reported():
-    d, _, res = _run(
-        [PairSpec("A", "B", interaction=-0.5, n_a=250, n_b=250, n_ab=250)],
-        high_moi_background=5,
-        n_reference=500,
-        constant_guide_burden=False,
-        seed=63,
-        **{"genetic_interactions.method": "high_moi"},
+    """Every fitted pair carries the estimate from the model without guide burden."""
+    d = make_gi_dataset([PairSpec("A", "B", interaction=-0.5)], seed=63)
+    rng = np.random.default_rng(1)
+    d.adata.obs["n_guides_assigned"] = rng.integers(1, 6, size=d.adata.n_obs).astype(float)
+    res = gi.run_genetic_interactions(d.adata, gi_config())
+    sig = res.significance
+    assert "effect_without_guide_burden" in sig.columns
+    assert sig["effect_without_guide_burden"].notna().all()
+    # the burden column is informative here, so it is kept and the two differ
+    assert not np.allclose(
+        sig["effect_without_guide_burden"].to_numpy(), sig["interaction_effect"].to_numpy()
     )
-    assert "effect_without_guide_burden" in res.significance.columns
-    assert res.significance["effect_without_guide_burden"].notna().any()
     qc = res.qc.set_index("metric")["value"]
     assert "burden_sensitivity_max_abs_shift" in qc.index
 
@@ -591,3 +593,117 @@ def test_disabled_stage_writes_nothing_and_is_marked_disabled(tmp_path):
     assert "genetic_interactions.enabled: false" in report
     html = (Path(cfg.run.outdir) / cfg.output.report_name).read_text()
     assert 'id="genetic_interactions"' not in html
+
+
+# ---------------------------------------------------------------------------
+# 9. Calibration hazards found during validation
+# ---------------------------------------------------------------------------
+
+
+def test_guide_burden_is_dropped_when_the_design_already_explains_it():
+    """In a high-MOI design the burden column is close to the membership row sum.
+
+    Keeping it then adds no information and measurably inflates the type I error
+    (0.047 -> 0.072 on this scenario during validation), so above
+    ``max_burden_vif_r2`` it is dropped and the drop is recorded per pair.
+    """
+    _, _, res = _run(
+        [PairSpec("A", "B", interaction=-0.5, n_a=250, n_b=250, n_ab=250)],
+        high_moi_background=5,
+        n_reference=500,
+        constant_guide_burden=False,
+        seed=63,
+        **{"genetic_interactions.method": "high_moi"},
+    )
+    cov = res.coverage[~res.coverage["is_negative_control_pair"]]
+    fitted = cov[cov["fitted"]]
+    assert (fitted["burden_r2_on_design"] > 0.9).all()
+    assert (fitted["burden_dropped_collinear"] == 1).all()
+    qc = res.qc.set_index("metric")["value"]
+    assert int(qc["burden_dropped_collinear_pairs"]) == len(fitted)
+
+
+def test_guide_burden_is_kept_when_it_is_informative():
+    d = make_gi_dataset([PairSpec("A", "B", interaction=-0.5)], seed=64)
+    rng = np.random.default_rng(0)
+    # a burden that is not a function of the membership
+    d.adata.obs["n_guides_assigned"] = rng.integers(1, 6, size=d.adata.n_obs).astype(float)
+    res = gi.run_genetic_interactions(d.adata, gi_config())
+    cov = res.coverage[~res.coverage["is_negative_control_pair"]]
+    row = cov[cov["fitted"]].iloc[0]
+    assert row["burden_r2_on_design"] < 0.5
+    assert row["burden_dropped_collinear"] == 0
+
+
+def test_control_pseudo_targets_never_enter_a_real_pair_model():
+    """The appended control columns live in the same matrix as the real targets.
+
+    If they were allowed into the high-MOI nuisance set or the burden count, in a
+    screen where control guides sit only in the reference cells the burden column
+    would become a reference-group indicator and change the estimand.
+    """
+    d = make_gi_dataset(
+        [PairSpec("A", "B", interaction=0.0, n_a=250, n_b=250, n_ab=250)],
+        high_moi_background=3,
+        n_reference=500,
+        seed=67,
+    )
+    cfg = gi_config(**{"genetic_interactions.method": "high_moi"})
+    mem = gi.build_membership(d.adata, cfg)
+    ctx = gi._build_context(d.adata, cfg, mem, "high_moi")
+    pseudo = gi._add_pseudo_targets(d.adata, cfg, mem)
+    assert pseudo and mem.pseudo_mask.sum() == len(pseudo)
+    design, status, _ = gi._assemble_design(ctx, cfg, "A", "B")
+    assert design is not None
+    assert not any(gi.PSEUDO_PREFIX in name for name in design.col_names)
+
+
+def test_hc3_is_the_default_and_hc1_is_available():
+    d = make_gi_dataset([PairSpec("A", "B", interaction=-0.5)], seed=69)
+    assert gi_config().genetic_interactions.se_type == "hc3"
+    hc3 = gi.run_genetic_interactions(d.adata, gi_config())
+    hc1 = gi.run_genetic_interactions(d.adata, gi_config(**{"genetic_interactions.se_type": "hc1"}))
+    # the point estimate does not depend on the variance estimator
+    np.testing.assert_allclose(hc3.effect_matrix.to_numpy(), hc1.effect_matrix.to_numpy(), atol=1e-12)
+    # HC3 divides residuals by 1 - leverage, so it is never the smaller error
+    assert (hc3.significance["standard_error"].to_numpy()
+            >= hc1.significance["standard_error"].to_numpy() - 1e-12).all()
+
+
+def test_gaussian_multipliers_give_the_omnibus_null_its_dispersion():
+    """Rademacher signs have v^2 = 1 exactly.
+
+    The diagonal of a sum-of-squares statistic is then identical in every
+    resample, which collapses the pair-level null. The effect is strongest with
+    few blocks, so it is measured there: the Gaussian null must be clearly wider.
+    """
+    d = make_gi_dataset(
+        [PairSpec("A", "B", interaction=0.0, effect_a=1.2, effect_b=-1.0, n_effect_genes=60)], seed=71
+    )
+    spread = {}
+    for weights in ("rademacher", "gaussian"):
+        cfg = gi_config(
+            **{
+                "genetic_interactions.resample_weights": weights,
+                "genetic_interactions.n_resamples": 300,
+                "genetic_interactions.n_resample_blocks": 12,
+                "genetic_interactions.batch_key": None,
+            }
+        )
+        mem = gi.build_membership(d.adata, cfg)
+        ctx = gi._build_context(d.adata, cfg, mem, "designed")
+        design, _, _ = gi._assemble_design(ctx, cfg, "A", "B")
+        fit = gi._fit_pair(d.adata, cfg, ctx, design)
+        null_T = np.nansum(np.square(fit.null_t.astype(float)), axis=1)
+        spread[weights] = float(null_T.std() / max(null_T.mean(), 1e-12))
+    assert spread["gaussian"] > 2 * spread["rademacher"], spread
+    # and at the default settings the omnibus p-value of a true null is not at its floor
+    floor = 0
+    for seed in range(6):
+        d2 = make_gi_dataset(
+            [PairSpec("A", "B", interaction=0.0, effect_a=1.2, effect_b=-1.0, n_effect_genes=60)], seed=seed
+        )
+        res = gi.run_genetic_interactions(d2.adata, gi_config(**{"genetic_interactions.n_resamples": 100}))
+        if float(res.summary.iloc[0]["pair_pvalue_resample"]) <= 1.0 / 101.0 + 1e-12:
+            floor += 1
+    assert floor == 0, floor

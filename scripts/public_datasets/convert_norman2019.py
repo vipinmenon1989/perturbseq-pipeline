@@ -226,8 +226,11 @@ def build(args) -> None:
             "guide_umi_count": ident["UMI_count"].to_numpy(),
             "guide_read_count": ident["read_count"].to_numpy(),
         },
-        index=pd.Index(ident["cell_barcode"].astype(str), name=None),
+        index=pd.Index(ident["cell_barcode"].astype(str).to_numpy(), name=None),
     )
+    # anndata refuses an obs index whose name is also a column name.
+    obs = obs.drop(columns=["cell_barcode"])
+    obs.index.name = None
     obs["total_counts"] = np.asarray(X.sum(axis=1)).ravel()
     obs["n_genes_by_counts"] = np.asarray((X > 0).sum(axis=1)).ravel()
 

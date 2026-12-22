@@ -152,12 +152,12 @@ def make_gi_dataset(
         if reps is not None:
             y = y + rep_effect[int(reps[i][-1]) - 1]
         Y[i] = y + rng.normal(0.0, noise, size=n_genes)
+    # The response must stay non-negative so it can be turned back into counts.
+    # *Clipping* would create non-additivity that is not in ``truth`` and would be
+    # correctly detected as an interaction; a single global offset cannot, because
+    # every contrast here is a difference of group means. So shift, never clip.
     if Y.min() < 0.0:
-        # A floor would create non-additivity that is not in ``truth`` and would be
-        # correctly detected as an interaction, making the "additive" cases fail.
-        raise ValueError(
-            f"synthetic response went negative (min {Y.min():.3f}): raise base_expression or shrink the effects"
-        )
+        Y = Y + (-Y.min() + 0.05)
 
     # --- membership ---------------------------------------------------------
     col = {t: j for j, t in enumerate(all_targets + [NTC_LABEL])}

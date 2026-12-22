@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from make_synthetic import make_dataset  # noqa: E402
 
-from perturbseq_pipeline.config import Config  # noqa: E402
+from perturbseq_pipeline.config import ASSIGNMENT_MODES, Config  # noqa: E402
 from perturbseq_pipeline.run_manifest import (  # noqa: E402
     OPTIONAL_MODULES,
     STAGES,
@@ -337,7 +337,7 @@ def test_every_shipped_config_parses(name):
 
     data = yaml.safe_load((REPO / "config" / name).read_text())
     cfg = Config.from_dict(data)  # schema check without touching the filesystem
-    assert cfg.guides.assignment_mode in ("single_guide", "pair", "dual_guide_pair")
+    assert cfg.guides.assignment_mode in ASSIGNMENT_MODES
     if name != "default.yaml":
         cfg.validate()
 
