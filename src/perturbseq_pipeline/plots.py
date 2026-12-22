@@ -2873,10 +2873,23 @@ def _gi_expected_vs_observed(result, reg: FigureRegistry, cfg: Config, unit: str
     if sig is None or sig.empty or "mean_ab_expected_additive" not in sig.columns:
         return
     summary = result.summary
-    order = summary.head(4) if summary is not None and not summary.empty else None
-    if order is None or order.empty:
+    if summary is None or summary.empty:
+        return
+    # Two pairs with the most calls and, where they exist, two with none: a
+    # report that only ever shows departures teaches the reader to expect one.
+    calls = summary["n_significant_positive"] + summary["n_significant_negative"]
+    with_calls = summary[calls > 0].head(2)
+    without = summary[calls == 0].head(2)
+    order = pd.concat([with_calls, without]) if not without.empty else summary.head(4)
+    if order.empty:
         return
     pairs = [(r["target_a"], r["target_b"]) for _, r in order.iterrows()]
+    labels = {
+        (r["target_a"], r["target_b"]): (
+            "departure" if (r["n_significant_positive"] + r["n_significant_negative"]) > 0 else "no departure"
+        )
+        for _, r in order.iterrows()
+    }
     ncol = min(len(pairs), 4)
     fig, axes = plt.subplots(1, ncol, figsize=(3.4 * ncol, 3.6), squeeze=False)
     for ax, (a, b) in zip(axes[0], pairs):
@@ -2892,11 +2905,11 @@ def _gi_expected_vs_observed(result, reg: FigureRegistry, cfg: Config, unit: str
         lo = float(np.nanmin([exp.min(), obs.min()]))
         hi = float(np.nanmax([exp.max(), obs.max()]))
         ax.plot([lo, hi], [lo, hi], color="#2b6cb0", lw=1.0)
-        ax.set_title(f"{a} + {b}", fontsize=10)
+        ax.set_title(f"{a} + {b}\n{labels.get((a, b), '')}", fontsize=10)
         ax.set_xlabel(f"additive prediction\n({unit})", fontsize=8)
         ax.set_ylabel(f"observed joint mean ({unit})", fontsize=8)
         sns.despine(ax=ax)
-    fig.suptitle("Observed joint response vs the additive prediction", y=1.02)
+    fig.suptitle("Observed joint response vs the additive prediction", y=1.04)
     fig.tight_layout()
     reg.save(
         fig,
@@ -2905,8 +2918,9 @@ def _gi_expected_vs_observed(result, reg: FigureRegistry, cfg: Config, unit: str
         "Observed vs additive prediction",
         "Per gene, the group mean of the double-perturbation cells against "
         "mean(A only) + mean(B only) - mean(reference). The blue line is exact additivity. "
-        "Points are unadjusted group means shown for interpretation; the tested quantity is the "
-        "covariate-adjusted model coefficient.",
+        "Pairs with calls are shown next to pairs without, so an additive result is as visible as a "
+        "departure. Points are unadjusted group means shown for interpretation; the tested quantity is "
+        "the covariate-adjusted model coefficient.",
     )
 
 
