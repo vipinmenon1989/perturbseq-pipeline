@@ -97,7 +97,7 @@ PYTHONPATH=$PWD/src /local/.../envs/perturbseq-pipeline/bin/python -m pytest tes
 ```
 
 ```
-1 failed, 403 passed, 291 warnings in 960.33s (0:16:00)
+1 failed, 409 passed, 291 warnings in 972.23s (0:16:12)
 FAILED tests/test_low_moi_golden.py::test_golden_file_is_current
 ```
 
@@ -105,7 +105,7 @@ plus a targeted re-run of the three modules touched by the last figure change
 (`test_genetic_interactions`, `test_report_markdown`, `test_pair_mode_pipeline`):
 **53 passed**.
 
-404 collected tests, of which **48 are new** — 44 test functions in
+410 collected tests, of which **54 are new** — 50 test functions in
 `tests/test_genetic_interactions.py`, one of them parametrised over five effect
 sizes, plus the generator `tests/make_synthetic_gi.py`. The single failure is pre-existing; see below. An earlier run also failed
 `test_default_yaml_matches_schema`, because `config/default.yaml` is a committed
@@ -164,6 +164,37 @@ strictly additive:
    the shipped-config test, which previously enumerated an incomplete set
    (it omitted `high_moi`).
 
+### Independently verified
+
+An independent reviewer re-ran both suites from scratch in this environment,
+from a detached worktree at the base commit and a second at the frozen commit,
+and regenerated both digest sets rather than accepting the ones above:
+
+| Check | Baseline `195fb8d` | Frozen `0f999a4` |
+|---|---|---|
+| Tests | **1 failed, 353 passed** (996 s) | **1 failed, 403 passed** (1082 s) → **409 passed** after the P1 corrections (972 s) |
+| Failing test | `test_low_moi_golden.py::test_golden_file_is_current` | the same one |
+| Newly failing tests | — | **none** |
+
+| Digest comparison | Count |
+|---|---|
+| Pre-existing mismatches, failing at **both** commits | **12** |
+| Mismatches fixed by the branch | 0 |
+| Mismatches **introduced** by the branch | **1** — `dual_guide_pair/report_md` |
+| Existing **data-table** digests changed | **0** |
+
+The twelve pre-existing mismatches were confirmed at the baseline with no
+branch code present, which is what makes the "stale on `main`" claim in §3 a
+measurement rather than an assertion. They include `single_guide/obs`,
+`single_guide/report_md`, `single_guide/tables/effect_matrix` and five
+`dual_guide_pair/*` entries. The single introduced difference is report
+Markdown — the module-status row — and no data table moved.
+
+The golden JSON itself is **byte-identical across the whole branch**
+(SHA-256 `12c29af2aec1c994…`), and `tests/test_low_moi_golden.py` is unchanged.
+No golden reference was regenerated, and the pre-existing failure was left
+failing rather than papered over.
+
 ## 5. Validation results
 
 ### 5.1 Synthetic — the only place ground truth exists
@@ -183,7 +214,7 @@ strictly additive:
 | S9 power | > 0.60 at effect 0.6, monotone | 1.00 at 0.6 from 40 cells/group; 0.767 at 0.2; MDE falls 0.286 → 0.075 as groups grow 40 → 600 | pass |
 | S10 main effects do not leak | < 0.08 | 0.0011 with main effects of ±1.5 | pass |
 | S11 refusal behaviour | exact status | `perfectly_cooccurring` → NOT_IDENTIFIABLE; `missing_controls` → NO_VALID_REFERENCE; `undercovered` → INSUFFICIENT_COVERAGE; `confounded_burden` → CONFOUNDED; **no refused pair ever in the effect matrix** | pass |
-| S12 determinism | bit-identical | pass | pass |
+| S12 determinism | bit-identical | **pass within a process, FAIL across processes** — see P1-6 | **qualified** |
 
 **Three calibration defects were found by this grid**, each fixed before
 freezing and each with a regression test: the Rademacher sign-flip collapsing
@@ -199,6 +230,7 @@ FDR 0.25 → 0.036 after the fix). Details: `GENETIC_INTERACTION_INDEPENDENT_AUD
 | Design recovered | 105 single-gene conditions, 131 two-gene combinations (**all** with both singles measured), 9,700 double-non-targeting reference cells, 8 gemgroups |
 | Guide burden | exactly 2 in every cell → the burden covariate is constant and dropped automatically |
 | Feasibility | 131/131 fitted, all `EXPLORATORY_ONLY` (the gemgroups are lanes, not replicates) |
+| **Scope** | **131/131 `CONSTRUCT_LEVEL`** — every double appears as exactly one construct, in one gene order |
 | Genes | 1,248 → 163,488 hypotheses |
 | Calls | 19,964 significant (pair, gene) at BH 0.05 (12.2 %); all 131 pairs carry ≥ 1 call |
 | Calibration | `gc_lambda` median 1.007, max 1.136 |
@@ -207,13 +239,26 @@ FDR 0.25 → 0.036 after the fix). Details: `GENETIC_INTERACTION_INDEPENDENT_AUD
 
 **N1 pass.** The converter reproduces the published groups exactly.
 **N2 pass.** No complete design was thrown away by the refusal framework.
-**N3 fail — reported, not hidden.** The negative-control pseudo-pairs give
-`frac p < 0.05 = 0.111` against a nominal 0.05. The cause is a design
-property, not a calibration failure: in a two-position library, carrying the NTC
-guide at position 2 *is* the event "no second gene there", so the pseudo-pair
-contrast carries the partner genes' real effects and is not a null. Recorded as
-**P1-1**, with a concrete fix (control pairs built from two different NTC
-guides) deferred to a follow-up because settings were frozen.
+**N3 not evaluable — the criterion cannot be answered on this dataset.** The
+protocol asked for an empirical false-positive rate from the negative-control
+pseudo-pairs. The pseudo-pairs give `frac p < 0.05 = 0.111`, but **that number
+is not a false-positive rate and must not be read as one, in either direction.**
+In a two-position library, carrying the NTC guide at position 2 *is* the event
+"no second gene there", so for a pseudo-pair `(X, NTC@p2)` the "X only" arm is
+made of cells carrying X **and some other gene**, whose real effects enter the
+contrast. The pseudo-pair measures "X with a partner gene vs X with a control" —
+a biological quantity. **It is not null by construction**, so neither 0.111 nor
+any rate derived from it is evidence of anti-conservatism, and the earlier
+reading of it as an "N3 fail" is withdrawn.
+
+No valid real-data negative control exists here: Norman fixes slot 2 to
+`NegCtrl0`, so the library contains no NTC-by-NTC contrast across both slots.
+**Real-data false-positive calibration is therefore unmeasured.** No substitute
+number is offered. What *is* measured on this dataset is the genomic-control
+factor (median 1.007), which says the resampling null agrees with the
+parametric reference — a weaker and different statement. Calibration against
+known truth exists only on synthetic data (§5.1), and the two must not be
+conflated. Recorded as **P1-1**.
 **N4 pass.** The covariate-adjusted model agrees with the raw four-group
 difference of means at r = 0.976 over all 163,488 hypotheses and r = 0.991 with
 sign concordance 0.9999 on the called genes.
@@ -243,15 +288,25 @@ Analysed once, at commit `7eccc7c`, with no setting tuned on it.
 | Feasibility | 142 fitted (`EXPLORATORY_ONLY`), 16 `INSUFFICIENT_COVERAGE` |
 | Genes | 857 → 121,694 hypotheses |
 | Calls | 481 significant; 100 pairs with ≥ 1 call, **42 with none** |
-| Calibration | `gc_lambda` median 1.000, max 1.058; negative-control pseudo-pairs `frac p < 0.05 = 0.067`, `p < 0.01 = 0.018`, 6 calls in their own family |
+| Calibration | `gc_lambda` median 1.000, max 1.058. The pseudo-pair rates (`p < 0.05 = 0.067`, `p < 0.01 = 0.018`) are **not** a false-positive rate — see the N3 note in §5.2; the same slot confound applies, and the double-non-targeting combinations carry only 7–28 cells, far below the coverage a pair needs |
+| **Scope** | 126 `CONSTRUCT_REPLICATED`, 16 `CONSTRUCT_LEVEL`. **All 126 are position swaps of the same array** — cross-position concordance, *not* independent guide-sequence replication |
 | Precision | median minimum detectable effect 0.277 |
 | Cost | 116 s, 5.8 GB peak RSS |
 
 **W1 pass.** It ran end to end on a different modality and cell type without a
 code change.
-**W2 pass.** Negative-control calibration is close to nominal here, which is
-consistent with the P1-1 explanation: this library distributes four distinct
-non-targeting guides across both positions, so the confounding is weak.
+**W2 not evaluable — same reason as N3, and the earlier "pass" is withdrawn.**
+The pre-registered criterion asked whether negative-control calibration here is
+comparable to Norman. The rate is close to nominal (0.067), and an earlier draft
+read that as a pass. **That reading was wrong.** A contrast that is not null by
+construction cannot supply evidence of calibration when its rate happens to sit
+near nominal, any more than Norman's 0.111 supplies evidence of
+anti-conservatism. The same slot confound applies in this library, and the
+double-non-targeting combinations that would give a genuine null carry only 7–28
+cells. The criterion cannot be answered on this dataset, and **real-data
+false-positive calibration is unmeasured** here as well. What this dataset does
+supply is `gc_lambda` median 1.000 — agreement between the resampling and
+parametric nulls, which is a weaker and different statement.
 **W3 pass.** 42 of 142 pairs produced no call and are reported as such.
 
 The strongest pairs are MED16+MED24, MED22+MED24, MED19+MED24, MED14+MED22,
@@ -367,20 +422,44 @@ Peak RSS is the whole pipeline process, not the stage alone.
    the type I error by about 50 % and the empirical FDR fivefold.
 6. **Within-complex pairs dominate the external validation.** Mediator and
    elongation-complex subunit pairs carry the strongest departures in a dataset
-   the method had never seen.
+   the method had never seen. This is a statement about **constructs**, not a
+   construct-independent statement about those gene pairs — see finding 7.
+7. **What these screens license is narrower than "a genetic interaction between
+   gene A and gene B", and the design decides it, not the fit.** With one
+   construct behind the A+B group, a construct-specific offset — an off-target
+   effect of that guide pair, a slot effect, a clone effect — enters the
+   four-group contrast through the *same column* as the interaction. The two are
+   algebraically indistinguishable, and more cells do not help: the standard
+   error shrinks around the wrong quantity. Measured directly against the
+   shipped estimator, a planted construct offset of 0.25 with a **true
+   interaction of zero** is returned as 0.252 and called on 100 % of affected
+   genes from 400 cells per group, while its standard error falls from 0.084 to
+   0.022 as cells grow — precision increasing around a confounded quantity. This
+   is structural non-identifiability, **not** an estimator defect, and the
+   estimator behaves correctly in every other respect. Every fitted pair now
+   carries an `interaction_scope` qualifier so the distinction travels with the
+   numbers. In these datasets: **Norman is `CONSTRUCT_LEVEL` for 131 of 131**;
+   Wessels reaches `CONSTRUCT_REPLICATED` for 126, but all of those are position
+   swaps, giving cross-position concordance rather than guide-sequence
+   replication. **Independent guide-sequence replication is established in none
+   of the three datasets** — in Wessels the deposited feature reference carries
+   capture barcodes, not spacers, so guide sequence cannot be verified from the
+   deposited data at all.
 
 ## 7. Limitations and unresolved items
 
 | | |
 |---|---|
-| **P1-1** | The negative-control pseudo-pairs are not a clean null in a designed two-position library. Measured on Norman (0.111 vs 0.05). Fix proposed, deferred. |
+| **P1-1** | The negative-control pseudo-pairs are **not null by construction** in a designed two-position library, so their rejection rate is not a false-positive rate. **Real-data false-positive calibration is unmeasured**; synthetic calibration is reported separately and must not be conflated with it. Fix proposed (control pairs from two different NTC guides), deferred — it needs a validation re-run and settings were frozen. |
+| **P1-5** | **Scope of inference.** A single-construct pair is identified only up to a construct-specific offset. Reported per pair as `interaction_scope`; Norman is `CONSTRUCT_LEVEL` for 131/131. Separating construct from gene effects needs a library with ≥ 2 reagent-distinct constructs per pair, which none of these datasets provides. |
 | **P1-2** | Two of three validation datasets have no biological replicates, so their results are within-screen only. The label is on every row; nothing forces a reader to look at it. |
 | **P1-3** | Cells are treated as independent. Real cell-state structure could make standard errors optimistic in a way neither the synthetic study nor the resampling null would reveal. |
 | **P1-4** | The high-MOI *interaction* path has no real-data validation, because no real dataset had the coverage. It is validated on synthetic data only. |
+| **P1-6** | **Resampling results are not reproducible across runs.** `_fit_pair` seeds the per-pair wild-bootstrap RNG from `abs(hash((a, b, seed)))`, and Python randomises `hash()` of strings per process, so `run.seed` does **not** control the resampling. Point estimates, standard errors and intervals are unaffected and bit-identical; p-values, FDRs, `significant`, `gc_lambda`, `pair_pvalue_resample` and the `pattern` / `interpretation` labels are not. Measured on Wessels: two runs of the **same** commit give 475 and 469 calls with **12 of them flipping**. Found by independent review *after* the freeze; not fixed here, because the fix changes every p-value and so needs its own validation re-run. |
 | **P2-1** | The repository's golden reference file is stale on `main` in this environment and should be regenerated by its owner, in its own environment. |
 | **P2-2** | There is no CI configuration in the repository, so nothing runs these tests automatically. |
 | Scope | Pairwise only; no interaction network, no enrichment on interaction signatures, no modified PS score — each deliberately excluded. |
-| Not claimed | Any biological mechanism for a specific pair; reproduction of the published Norman GI scores; replicate-level generality from Norman or Wessels. |
+| Not claimed | Any biological mechanism for a specific pair; reproduction of the published Norman GI scores; replicate-level generality from Norman or Wessels; construct-independent gene-level interactions from any of the three datasets; independent guide-sequence replication, which none of them establishes; any empirical false-positive rate on real data. |
 
 ## 8. Verdict
 
@@ -389,8 +468,10 @@ Peak RSS is the whole pipeline process, not the stage alone.
 Supported by the evidence:
 
 * the estimator is unbiased (|bias| ≤ 0.006) and calibrated (type I 0.029–0.050
-  against a nominal 0.05, CI coverage 0.947–0.960) where truth is known, over 18
-  scenarios and 12 seeds;
+  against a nominal 0.05, CI coverage 0.947–0.960) **on synthetic data, the only
+  place truth is known**, over 18 scenarios and 12 seeds — independently
+  reproduced against the shipped code at type I 0.045–0.052 and CI coverage
+  0.947–0.956;
 * it agrees with the simplest defensible estimator on both real designed screens
   (r = 0.97–0.99) while adding a valid null, an interval and a refusal rule;
 * it refuses what it should refuse, including all 200 candidates of a real
@@ -403,11 +484,25 @@ Supported by the evidence:
 
 Not supported, and not claimed: any biological interaction mechanism;
 replicate-level inference on screens without replicates; validation of the
-high-MOI interaction path on real data.
+high-MOI interaction path on real data; **construct-independent gene-level
+interactions** from Norman or Wessels; **independent guide-sequence
+replication**, which none of the three datasets establishes.
 
-Before merge: nothing — no P0 is open. Immediately after: **P1-1** (control
+Explicitly unmeasured, not merely unreported: **real-data false-positive
+calibration**. No valid null exists in either designed library — Norman fixes
+slot 2 to `NegCtrl0`, and Wessels' double-non-targeting combinations carry 7–28
+cells. Synthetic calibration is reported separately above and is not a
+substitute for it.
+
+Before merge: **P1-6** should be fixed first if any number from this stage is
+going to be quoted in a document, because at present it cannot be regenerated.
+It is a one-line seeding change, but it moves every p-value, so it needs its own
+validation re-run and an independent review. No P0 is open. Immediately after: **P1-1** (control
 pairs from two non-targeting guides, with a validation re-run) and **P2-1**
-(regenerate the golden reference in its own environment).
+(regenerate the golden reference in its own environment). **P1-5** is a property
+of the available libraries, not a code defect: it is now labelled per pair and
+is resolved only by a screen that delivers each pair with more than one
+reagent-distinct construct.
 
 ## 9. Publishing status
 

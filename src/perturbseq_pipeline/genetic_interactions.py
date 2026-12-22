@@ -157,6 +157,34 @@ STATUS_NOT_SUPPORTED = "NOT_SUPPORTED"
 #: Statuses whose pairs are actually fitted.
 _FITTED_STATUSES = (STATUS_TESTABLE, STATUS_EXPLORATORY)
 
+# --- scope of biological inference -----------------------------------------
+# How far an estimate may be generalised is a property of the *design*, not of
+# the fit. A pair can be estimated precisely and still license no statement
+# about the gene pair, because the thing that was varied was a construct.
+#
+#: Exactly one construct delivers A+B. A construct-specific offset - an
+#: off-target effect of that particular guide pair, a slot effect, a clone
+#: effect - enters the four-group contrast in the same column as the
+#: interaction, so the two are algebraically indistinguishable. The estimate is
+#: valid *for that construct*; it is not evidence about the gene pair.
+SCOPE_CONSTRUCT = "CONSTRUCT_LEVEL"
+#: Two or more distinct constructs deliver A+B, so a construct-specific offset
+#: is no longer collinear with the interaction. This stage does not fit a
+#: construct term: the evidence is concordance across those constructs, which
+#: must be read from the per-construct estimates. Note that this says nothing
+#: about *what* differs between the constructs - a position swap of the same two
+#: spacers counts here, and that is cross-position concordance, not independent
+#: guide-sequence replication. Only the library annotation can tell them apart,
+#: and the pipeline does not have it.
+SCOPE_CONSTRUCT_REPLICATED = "CONSTRUCT_REPLICATED"
+#: High-MOI mode: A and B co-occur because guides were delivered independently,
+#: across many different guide combinations, so no single construct is
+#: confounded with the pair.
+SCOPE_INDEPENDENT = "INDEPENDENT_COOCCURRENCE"
+#: The pair was not fitted, or the input carries no construct annotation, so the
+#: question cannot be answered either way.
+SCOPE_UNKNOWN = "NOT_SEPARABLE"
+
 #: Prefix marking a negative-control pseudo-target built from a non-targeting guide.
 PSEUDO_PREFIX = "NTC:"
 
@@ -1310,9 +1338,11 @@ def _control_pairs(cfg: Config, mem: _Membership, pseudo: List[str], real_pairs:
 # ===========================================================================
 
 
-def _representation(expr: ad.AnnData, cfg: Config, design: _PairDesign) -> Dict[str, int]:
-    """Distinct guides / constructs behind each design group."""
-    out = {"n_guides_a": 0, "n_guides_b": 0, "n_constructs_ab": 0}
+def _representation(
+    expr: ad.AnnData, cfg: Config, design: _PairDesign, mode: str, fitted: bool
+) -> Dict[str, object]:
+    """Distinct guides / constructs behind each design group, and the scope the design supports."""
+    out: Dict[str, object] = {"n_guides_a": 0, "n_guides_b": 0, "n_constructs_ab": 0}
     obs = expr.obs
     rows = design.rows
     xa = design.X[:, 0] > 0
@@ -1326,12 +1356,42 @@ def _representation(expr: ad.AnnData, cfg: Config, design: _PairDesign) -> Dict[
         out["n_guides_a"] = int(sum(1 for j, t in enumerate(gt) if t == design.a and counts[j] > 0))
         out["n_guides_b"] = int(sum(1 for j, t in enumerate(gt) if t == design.b and counts[j] > 0))
         del guides
+    identifies_pair = False
     for col in ("pair_assignment", "guide_id"):
         if col in obs.columns:
-            vals = obs[col].astype(str).to_numpy()[rows][xa & xb]
-            out["n_constructs_ab"] = int(len(set(vals.tolist())))
+            vals = obs[col].astype(str).to_numpy()[rows]
+            joint = set(vals[xa & xb].tolist())
+            out["n_constructs_ab"] = int(len(joint))
+            # A label that also appears on a single-target arm is naming a guide,
+            # not the construct that delivers the pair. Counting those as
+            # distinct constructs would manufacture replication that is not
+            # there, so the scope is left unanswered instead.
+            singles = set(vals[(xa & ~xb) | (xb & ~xa)].tolist())
+            identifies_pair = bool(joint) and not (joint & singles)
             break
+    out["interaction_scope"] = _scope(mode, int(out["n_constructs_ab"]), identifies_pair, fitted)
     return out
+
+
+def _scope(mode: str, n_constructs_ab: int, identifies_pair: bool, fitted: bool) -> str:
+    """Which population an estimate for this pair may be generalised to.
+
+    The rule is identifiability, not a quality threshold. One construct means a
+    construct-specific offset occupies the same column of the design as the
+    interaction; two or more means it does not. Nothing here is tuned, and no
+    count other than the one/many boundary is used.
+    """
+    if not fitted:
+        return SCOPE_UNKNOWN
+    if mode == MODE_HIGH_MOI:
+        return SCOPE_INDEPENDENT
+    if not identifies_pair:
+        return SCOPE_UNKNOWN
+    if n_constructs_ab >= 2:
+        return SCOPE_CONSTRUCT_REPLICATED
+    if n_constructs_ab == 1:
+        return SCOPE_CONSTRUCT
+    return SCOPE_UNKNOWN
 
 
 def run_genetic_interactions(expr: ad.AnnData, cfg: Config) -> Optional[InteractionResults]:
@@ -1386,11 +1446,12 @@ def run_genetic_interactions(expr: ad.AnnData, cfg: Config) -> Optional[Interact
                 "feasibility": status,
                 "reason": reason,
                 "fitted": bool(design is not None and status in _FITTED_STATUSES),
+                "interaction_scope": SCOPE_UNKNOWN,
             }
             if design is not None:
                 row.update(design.counts)
                 row.update({k: float(v) for k, v in design.diagnostics.items()})
-                row.update(_representation(expr, cfg, design))
+                row.update(_representation(expr, cfg, design, mode, bool(row["fitted"])))
                 row["usable_replicates"] = ";".join(design.usable_replicates)
             cov_rows.append(row)
             if design is None or status not in _FITTED_STATUSES:
@@ -1402,6 +1463,7 @@ def run_genetic_interactions(expr: ad.AnnData, cfg: Config) -> Optional[Interact
                 cov_rows[-1]["feasibility"] = STATUS_NOT_IDENTIFIABLE
                 cov_rows[-1]["reason"] = f"model fit failed: {exc}"
                 cov_rows[-1]["fitted"] = False
+                cov_rows[-1]["interaction_scope"] = SCOPE_UNKNOWN
                 continue
             if is_control:
                 control_fits[(a, b)] = (design, fit)

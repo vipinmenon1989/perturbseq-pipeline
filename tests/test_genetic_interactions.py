@@ -63,6 +63,95 @@ def test_interaction_equals_the_four_group_contrast():
     np.testing.assert_allclose(sel["interaction_effect"].to_numpy(), manual, atol=1e-8)
 
 
+def _label_constructs(adata, a, b, labels):
+    """Give the A+B cells construct ids, leaving everything else untouched."""
+    targets = [str(t) for t in adata.uns["membership_targets"]]
+    M = sparse.csr_matrix(adata.obsm["perturbation_membership"]).toarray()
+    ab = (M[:, targets.index(a)] > 0) & (M[:, targets.index(b)] > 0)
+    col = np.array(["single"] * adata.n_obs, dtype=object)
+    idx = np.flatnonzero(ab)
+    for k, j in enumerate(idx):
+        col[j] = labels[k % len(labels)]
+    adata.obs["pair_assignment"] = pd.Categorical(col)
+    return ab
+
+
+def test_interaction_scope_reports_construct_level_when_one_construct_delivers_the_pair():
+    """Norman's case: a single construct per double, so the pair is construct-level only."""
+    d, cfg, _ = _run([PairSpec("A", "B", interaction=0.5)], seed=71)
+    _label_constructs(d.adata, "A", "B", ["A_B_c1"])
+    res = gi.run_genetic_interactions(d.adata, cfg)
+    row = _row(res.coverage, "A", "B")
+    assert row["n_constructs_ab"] == 1
+    assert row["interaction_scope"] == gi.SCOPE_CONSTRUCT
+
+
+def test_interaction_scope_reports_construct_replicated_with_two_constructs():
+    """Two realisations of A+B: a construct offset is no longer collinear with the interaction."""
+    d, cfg, _ = _run([PairSpec("A", "B", interaction=0.5)], seed=71)
+    _label_constructs(d.adata, "A", "B", ["A_B_c1", "A_B_c2"])
+    res = gi.run_genetic_interactions(d.adata, cfg)
+    row = _row(res.coverage, "A", "B")
+    assert row["n_constructs_ab"] == 2
+    assert row["interaction_scope"] == gi.SCOPE_CONSTRUCT_REPLICATED
+
+
+def test_interaction_scope_is_descriptive_and_changes_no_estimate():
+    """The qualifier is read off the design. It must not touch the fit.
+
+    This is the regression guard for the schema change: the same data, with and
+    without construct annotation, must give identical effects, standard errors,
+    p-values and FDRs - only the new column differs.
+    """
+    d, cfg, before = _run([PairSpec("A", "B", interaction=0.5)], seed=71)
+    _label_constructs(d.adata, "A", "B", ["A_B_c1", "A_B_c2"])
+    after = gi.run_genetic_interactions(d.adata, cfg)
+
+    key = ["target_a", "target_b", "gene"]
+    lhs = before.significance.sort_values(key).reset_index(drop=True)
+    rhs = after.significance.sort_values(key).reset_index(drop=True)
+    assert list(lhs.columns) == list(rhs.columns)
+    for col in ("interaction_effect", "standard_error", "ci_low", "ci_high", "pval", "fdr"):
+        np.testing.assert_array_equal(lhs[col].to_numpy(), rhs[col].to_numpy())
+    np.testing.assert_array_equal(
+        before.effect_matrix.to_numpy(), after.effect_matrix.to_numpy()
+    )
+    # the coverage table gains nothing but the qualifier and the construct count
+    changed = {
+        c for c in before.coverage.columns
+        if not before.coverage[c].equals(after.coverage[c])
+    }
+    assert changed <= {"interaction_scope", "n_constructs_ab"}
+
+
+def test_interaction_scope_is_independent_cooccurrence_in_high_moi():
+    """Random co-occurrence is not construct-confounded, and says so."""
+    _, _, res = _run(
+        [PairSpec("A", "B", interaction=-0.7, n_a=250, n_b=250, n_ab=250)],
+        high_moi_background=6,
+        n_reference=600,
+        seed=23,
+        **{"genetic_interactions.method": "high_moi"},
+    )
+    assert _row(res.coverage, "A", "B")["interaction_scope"] == gi.SCOPE_INDEPENDENT
+
+
+def test_interaction_scope_is_not_separable_without_construct_annotation():
+    """No construct column, designed mode: the question cannot be answered."""
+    _, _, res = _run([PairSpec("A", "B", interaction=0.5)], seed=71)
+    row = _row(res.coverage, "A", "B")
+    assert bool(row["fitted"])
+    assert row["interaction_scope"] == gi.SCOPE_UNKNOWN
+
+
+def test_interaction_scope_is_not_separable_for_a_refused_pair():
+    """A pair that is never fitted carries no scope claim."""
+    _, _, res = _run([PairSpec("A", "B", interaction=0.0, n_ab=3)], seed=72)
+    row = _row(res.coverage, "A", "B")
+    assert not bool(row["fitted"])
+    assert row["interaction_scope"] == gi.SCOPE_UNKNOWN
+
+
 def test_known_numeric_example_on_the_normalized_scale():
     """The 'control 100, A 80, B 70, observed 20' example recovers an interaction of -30."""
     n = 60
@@ -496,6 +585,7 @@ def test_output_schema_is_stable():
         "n_cells_b_only",
         "n_cells_ab",
         "n_cells_reference",
+        "interaction_scope",
     } <= set(res.coverage.columns)
     assert {
         "target_a",

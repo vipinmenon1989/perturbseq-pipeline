@@ -191,6 +191,19 @@ Three things make it a *statistical* stage rather than a table of numbers:
   multiplicative additivity of fold changes; `normalized` tests additivity of
   expression differences. These are different hypotheses, and every output row
   carries which one was used.
+* **It says what the number is about.** Every pair carries an
+  `interaction_scope` qualifier — `CONSTRUCT_LEVEL`, `CONSTRUCT_REPLICATED`,
+  `INDEPENDENT_COOCCURRENCE` or `NOT_SEPARABLE`. When a single construct
+  delivers the pair, a construct-specific offset enters the contrast through the
+  *same column* as the interaction, so the estimate is a statement about that
+  reagent and not about the gene pair. The boundary is identifiability, not a
+  quality threshold, and `CONSTRUCT_REPLICATED` is **not** a claim of
+  independent guide-sequence replication.
+
+Calibration against known truth exists only on synthetic data; real-data
+false-positive calibration is unmeasured, because the public designed libraries
+contain no valid negative control for a *pair*. The two are reported separately
+and are not interchangeable.
 
 Off by default. See [docs/genetic_interactions.md](docs/genetic_interactions.md)
 and the two example configs (`config/example_genetic_interactions_*.yaml`).

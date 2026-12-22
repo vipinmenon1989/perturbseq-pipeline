@@ -493,7 +493,13 @@ def fig_dataset_result(workspace: Path, outdir: Path, key: str, title: str, stem
 
 
 def fig_calibration_real(workspace: Path, outdir: Path) -> None:
-    """Negative-control pseudo-pairs on the real datasets."""
+    """p-value distribution of the TESTED pairs on the real datasets.
+
+    This is a description of where the real screens depart from uniform, not a
+    calibration check: real interactions are present, so departure is expected.
+    The target-plus-NTC pseudo-pairs are *not* plotted here and are not a valid
+    null in a designed two-position library - see the final report, section 4.
+    """
     fig, ax = plt.subplots(figsize=(8.4, 6.0))
     drawn = 0
     for key, label, color in [("norman2019", "Norman 2019", BLUE), ("wessels2023_thp1", "Wessels 2023", GREEN)]:

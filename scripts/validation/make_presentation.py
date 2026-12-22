@@ -78,7 +78,7 @@ def build_slides(fig: Path, ws: Path) -> List[Slide]:
         title="Pairwise genetic interaction analysis\nfor the Perturb-seq pipeline",
         bullets=[
             "A new optional stage: what happens when two perturbations meet",
-            "Validated on three independent public screens",
+            "Run on three independent public screens: two yield testable pairs, one is correctly refused",
             f"{facts['n_tests']} new tests · existing outputs unchanged · off by default",
         ],
         hero=True,
@@ -214,7 +214,7 @@ def build_slides(fig: Path, ws: Path) -> List[Slide]:
         ),
     ))
     S.append(Slide(
-        title="Norman 2019: 131 designed gene pairs in one run",
+        title="Norman 2019: 131 designed gene pairs — each from ONE construct",
         figure="real_norman_result",
         footer="GSE133344 · doi:10.1126/science.aax4438 · CRISPRa, K562",
         notes=(
@@ -226,7 +226,15 @@ def build_slides(fig: Path, ws: Path) -> List[Slide]:
             "count, guide efficiency or dominance ratio is invented.\n\n"
             "Left: the interaction effect matrix. Middle: every tested hypothesis. Right: for the strongest "
             "pair, the observed double-perturbation mean against the additive prediction, gene by gene - "
-            "points off the line are the interaction."
+            "points off the line are the interaction.\n\n"
+            "The scope limit, and it is a real one: every one of the 131 doubles appears as exactly ONE "
+            "construct, in one gene order. interaction_scope reads CONSTRUCT_LEVEL for 131 of 131. A "
+            "construct-specific offset - an off-target effect of that particular guide pair, a slot effect, "
+            "a clone effect - enters the four-group contrast through the same column as the interaction, so "
+            "the two are algebraically indistinguishable. More cells do not help: the standard error shrinks "
+            "around the wrong quantity. These are therefore estimates about reagents, not construct-"
+            "independent evidence about gene pairs, and the biological names on the strongest pairs should "
+            "be read in that light."
         ),
     ))
     S.append(Slide(
@@ -275,7 +283,14 @@ def build_slides(fig: Path, ws: Path) -> List[Slide]:
             "array rather than two cassettes. 30,707 cells, 28 single-gene conditions, 158 two-gene "
             "combinations with both singles measured, 424 double-non-targeting control cells.\n\n"
             "This is the slide where a negative result would have been reported as prominently as a positive "
-            "one."
+            "one.\n\n"
+            "On scope: 126 of the fitted pairs reach interaction_scope = CONSTRUCT_REPLICATED, meaning two "
+            "distinct arrays deliver the same gene pair. Every one of those 126 is a POSITION SWAP of the "
+            "same array - the same two guides with the slots exchanged. That is cross-position concordance, "
+            "which controls for slot but not for sequence. It is NOT independent guide-sequence replication, "
+            "and I want to be explicit that no such replication has been established in any of the three "
+            "datasets: the deposited feature reference here carries capture barcodes, not spacers, so guide "
+            "sequence cannot be verified from the deposited data at all."
         ),
     ))
     S.append(Slide(
@@ -322,11 +337,12 @@ def build_slides(fig: Path, ws: Path) -> List[Slide]:
         bullets=[
             "Says: the joint response departs from the additive prediction on a stated scale, by this much, with this interval",
             "Does NOT say: the two proteins interact, the link is direct, or the mechanism is causal",
+            "Says it about a CONSTRUCT, not a gene pair, whenever one construct delivers the pair — 131 of 131 in Norman",
             "A negative departure is not automatically synergy — the direction of the individual effects decides",
             "Non-significant is not additive: read the interval and the minimum detectable effect",
             "Without biological replicates the evidence is within-screen, and every row says so",
         ],
-        footer="Every pair carries its own interpretation and limitation text in interaction_summary.csv",
+        footer="Every pair carries interaction_scope, plus its own interpretation and limitation text",
         notes=(
             "I want the PI to be able to trust the output precisely because the output is modest about "
             "itself.\n\n"
@@ -336,7 +352,16 @@ def build_slides(fig: Path, ws: Path) -> List[Slide]:
             "On replicates: two of the three validation datasets have none, and this repository already "
             "states that lanes are not biological replicates. So replicate_key has no default. Where it is "
             "available - the Yao study has Run_1 and Run_2 - the stage fits the model inside each replicate "
-            "and combines them with a one-sample t test."
+            "and combines them with a one-sample t test.\n\n"
+            "On scope, which is the correction I most want to land. Six things are easy to conflate and the "
+            "coverage table now separates them. A construct-level estimate is the effect of one specific "
+            "reagent. Gene-level evidence needs concordance across constructs that differ in reagent. "
+            "Independent guide-sequence replication needs distinct spacers against the same gene, and is "
+            "established in none of these datasets. Cross-position concordance - swapping slots - controls "
+            "for slot, not sequence. Technical replication is lanes. Biological replication is independent "
+            "transductions, and it is what inference_level reports. Norman gives construct-level estimates "
+            "only; Wessels adds cross-position concordance; neither establishes construct-independent "
+            "gene-level interactions."
         ),
     ))
     S.append(Slide(
@@ -361,8 +386,10 @@ def build_slides(fig: Path, ws: Path) -> List[Slide]:
         title="Recommendation",
         bullets=[
             "GO WITH MINOR CORRECTIONS — merge the stage, with the limitations stated on the record",
-            "Supported: the estimator, its calibration, its refusal framework, and that it changes nothing when off",
-            "Not supported: any claim of biological interaction mechanism, or of replicate-level inference on screens that have no replicates",
+            "Supported: the estimator, its SYNTHETIC calibration, its refusal framework, and that it changes nothing when off",
+            "Not supported: biological interaction mechanism, construct-independent gene-level claims, replicate-level inference without replicates",
+            "Unmeasured: real-data false-positive calibration — no valid null exists in these libraries",
+            "Fix before quoting any number: P1-6 — the resampling RNG is seeded through Python's randomised hash(), so p-values are not reproducible across runs",
             "Open items are listed as P1/P2 in GENETIC_INTERACTION_INDEPENDENT_AUDIT.md, none of them P0",
         ],
         footer="GENETIC_INTERACTION_FINAL_REPORT.md · GENETIC_INTERACTION_INDEPENDENT_AUDIT.md",
@@ -373,6 +400,15 @@ def build_slides(fig: Path, ws: Path) -> List[Slide]:
             "What it does not support is a biological claim about any particular pair from this work alone, "
             "or replicate-level inference on Norman or Wessels, which have no documented biological "
             "replicates.\n\n"
+            "One defect was found after the freeze, by re-running the same commit twice and comparing. "
+            "The per-pair bootstrap RNG is seeded from Python's hash() of the two target names, and Python "
+            "randomises string hashing per process, so run.seed does not actually control the resampling. "
+            "Point estimates, standard errors and intervals are bit-identical run to run; p-values and the "
+            "call set are not - two runs of the same commit on Wessels gave 475 and 469 calls, with 12 "
+            "flipping. The estimator is sound and the calibration results stand, because Monte Carlo error "
+            "at 200 resamples is expected; what is broken is provenance, since a number in a figure cannot "
+            "be regenerated. It is a one-line fix, but it moves every p-value, so it needs its own "
+            "validation re-run rather than being slipped into this PR.\n\n"
             "The open P1 items are in the audit document and I would rather discuss them than bury them."
         ),
     ))
@@ -429,15 +465,31 @@ def build_slides(fig: Path, ws: Path) -> List[Slide]:
         section="supplement",
     ))
     S.append(Slide(
-        title="S4 · Negative-control calibration on the real screens",
+        title="S4 · Real-data false-positive calibration is UNMEASURED",
         figure="real_calibration",
-        footer="Each real target paired with a non-targeting guide: a real main effect, no interaction by construction",
+        footer="The curve is the tested pairs. No valid real-data null exists in either designed library.",
         section="supplement",
         notes=(
-            "These pairs have a genuine main effect and, by construction, no interaction, so their p-value "
-            "distribution is the stage's empirical false-positive check on real data rather than on "
-            "simulation. They have their own BH family and never enter the reported tables - the same "
-            "convention the enrichment and distance stages already use for pseudo-targets."
+            "This slide previously claimed the target-plus-NTC pseudo-pairs were a null by construction and "
+            "reported their rejection rate as the stage's empirical false-positive rate on real data. That "
+            "claim is withdrawn.\n\n"
+            "In a designed two-position library, carrying the NTC guide at position 2 IS the event 'no second "
+            "gene there'. So for a pseudo-pair (X, NTC@p2) the 'X only' arm is made of cells carrying X AND "
+            "some other gene, whose real effects enter the contrast. The pseudo-pair measures 'X with a "
+            "partner gene vs X with a control' - a biological quantity, not a null. The Norman rate of 0.111 "
+            "and the Wessels rate of 0.067 are therefore NOT false-positive rates and must not be read as "
+            "calibration, in either direction.\n\n"
+            "No valid real-data negative control exists in these datasets: Norman fixes slot 2 to NegCtrl0, "
+            "so there is no NTC-by-NTC contrast across both slots, and in Wessels the double-non-targeting "
+            "combinations carry 7 to 28 cells - far below the coverage a pair needs. Real-data "
+            "false-positive calibration is therefore unmeasured, and no substitute number is offered.\n\n"
+            "What IS measured is synthetic calibration, against known planted truth, and it is reported "
+            "separately on the synthetic slides: Type I error 0.045-0.052 at a nominal 0.05, CI coverage "
+            "0.947-0.956. The real screens contribute the genomic-control factors - Norman median 1.007, "
+            "Wessels 1.000 - which say the resampling null agrees with the parametric reference, and that "
+            "is a different and weaker statement than a false-positive rate.\n\n"
+            "The curve plotted here is the p-value distribution of the TESTED pairs, which is expected to "
+            "depart from uniform because real interactions are present. It is a description, not a check."
         ),
     ))
     return S

@@ -220,6 +220,42 @@ on it. That is one external dataset, not a survey; the claim is that the method
 ran unchanged and behaved consistently, not that it has been tested across all
 designs.
 
+**Q20b. If a pair comes from a single construct, are you measuring the genes or
+the reagent?**
+
+The reagent. This is the sharpest limitation in the work and it is now labelled
+on every row as `interaction_scope`.
+
+With one construct behind the A+B group, a construct-specific offset — an
+off-target effect of that particular guide pair, a slot effect, a clone effect —
+enters the four-group contrast through the *same column* as the interaction.
+They are algebraically indistinguishable, and this is not a power problem: when
+a construct offset of 0.25 is planted with a **true interaction of zero**, the
+shipped estimator returns 0.252, calls it on 100 % of affected genes from 400
+cells per group, and its standard error falls from 0.084 to 0.022 as cells
+accumulate. Precision increases around the wrong quantity. The estimator is
+behaving correctly; the design cannot answer the question.
+
+**Norman is `CONSTRUCT_LEVEL` for 131 of 131 pairs.** Every double appears as
+exactly one construct in one gene order. So the CEBPE+SET-type findings are
+statements about those reagents, and a construct-independent gene-level claim is
+not supported by this dataset. Resolving it needs a library that delivers each
+pair with more than one reagent-distinct construct — not a threshold, a
+different screen.
+
+**Q20c. Wessels has two arrays per pair. Isn't that guide replication?**
+
+No. All 126 two-construct pairs there are **position swaps**: the same two
+guides with the slots exchanged. That is cross-position concordance, which
+controls for slot but not for sequence. Independent guide-sequence replication
+means distinct spacers against the same gene, and it is established in **none**
+of the three datasets. In Wessels the deposited feature reference carries
+capture barcodes rather than spacers, so guide sequence cannot be verified from
+the deposited data at all. Six things are easy to conflate and the coverage
+table now keeps them apart: construct-level estimate, gene-level evidence,
+independent guide-sequence replication, cross-position concordance, technical
+replication (lanes) and biological replication (`inference_level`).
+
 **Q21. You used Norman for development. Is the validation circular?**
 
 Partly, and the report says which parts. Norman drove no threshold and no model
@@ -280,5 +316,14 @@ worked converters are in `scripts/public_datasets/`.
 * Knockdown efficiency is not modelled: two targets with different knockdown
   strength can depart from additivity for that reason alone.
 * The negative-control pseudo-pairs calibrate the *test*; they cannot validate
-  the biological interpretation.
+  the biological interpretation. In a **designed** two-position library they are
+  not null by construction at all, so their rejection rate is not a
+  false-positive rate.
+* **Real-data false-positive calibration is unmeasured.** No valid null exists
+  in either designed library — Norman fixes slot 2 to `NegCtrl0`, and Wessels'
+  double-non-targeting combinations carry 7–28 cells. Calibration against known
+  truth exists only on synthetic data. The two are reported separately and no
+  substitute empirical number is offered.
+* **A single-construct pair measures a reagent, not a gene pair.** Read
+  `interaction_scope` before any biological claim.
 * One external dataset is one external dataset.

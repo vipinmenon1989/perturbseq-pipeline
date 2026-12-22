@@ -50,17 +50,29 @@ pseudo-pair is measuring "X with a partner gene vs X with a control", which is a
 biological quantity, not a null.
 
 **Measured consequence.** On Norman the pseudo-pairs give
-`frac p < 0.05 = 0.111` and `frac p < 0.01 = 0.048` — about twice nominal — with
-143 calls in their own BH family. On Wessels, where four distinct NTC guides are
-distributed across both positions and the confounding is weaker, the same numbers
-are 0.067 and 0.018. The high-MOI case, where NTC guides really are distributed
+`frac p < 0.05 = 0.111` and `frac p < 0.01 = 0.048`, with 143 calls in their own
+BH family; on Wessels, 0.067 and 0.018. **These are not false-positive rates and
+must not be compared with the nominal level in either direction.** The contrast
+is not null by construction, so a rate above nominal is not evidence of
+anti-conservatism and a rate near nominal would not be evidence of calibration.
+An earlier draft described 0.111 as "about twice nominal"; that reading is
+withdrawn. The high-MOI case, where NTC guides really are distributed
 independently of the targets, is the one the construction was designed for.
+
+**What follows: real-data calibration is unmeasured.** Neither designed library
+contains a valid null for a *pair*. Norman fixes slot 2 to `NegCtrl0`, so there
+is no NTC-by-NTC contrast across both slots; in Wessels the double-non-targeting
+combinations carry 7–28 cells, far below the coverage a pair needs. So the
+stage's empirical false-positive rate **on real data has not been measured**,
+and no substitute number is offered. Calibration against known truth exists only
+on synthetic data, and synthetic and real-data calibration are reported
+separately and are not interchangeable.
 
 **What it does and does not invalidate.** It does **not** invalidate the real
 pairs: their genomic-control factors are 1.007 (Norman, median) and 1.000
 (Wessels), i.e. the restricted resampling null agrees with the parametric
 reference, and the synthetic study calibrates the estimator directly against
-known truth. It does invalidate reading the Norman pseudo-pair rate as a
+known truth. It does invalidate reading either pseudo-pair rate as a
 false-positive rate, and the final report now says so instead of quoting it as
 calibration evidence.
 
@@ -113,6 +125,37 @@ high-MOI *interaction* estimation at all, because none had the coverage, so this
 path's real-data behaviour is untested end to end.
 
 ---
+
+### P1-5 · A single-construct pair identifies a reagent, not a gene pair
+
+**The confound.** With exactly one construct behind the A+B group, a
+construct-specific offset — an off-target effect of that guide pair, a slot
+effect, a clone effect — enters the four-group contrast through the *same
+column* as the interaction. The two are algebraically indistinguishable.
+
+**Measured against the shipped estimator.** With a true interaction of **zero**
+and a construct offset of δ = 0.25 planted on the A+B group:
+
+| cells / group | offset genes called | median \|effect\| | median SE | pair p |
+|---|---|---|---|---|
+| 60 | 0.488 | 0.244 | 0.0836 | 0.0056 |
+| 150 | 0.975 | 0.254 | 0.0536 | 0.0050 |
+| 400 | **1.000** | 0.254 | 0.0328 | 0.0050 |
+| 900 | **1.000** | 0.252 | **0.0219** | 0.0050 |
+
+The estimate does not move toward zero and the standard error keeps shrinking:
+precision increasing around a confounded quantity. At δ = 0 the same harness
+calls nothing at any size, so this is **structural non-identifiability, not an
+estimator defect** — and no estimator fitted to this design could do better.
+
+**Mitigation in place:** every fitted pair now carries `interaction_scope`
+(`CONSTRUCT_LEVEL`, `CONSTRUCT_REPLICATED`, `INDEPENDENT_COOCCURRENCE`,
+`NOT_SEPARABLE`), derived from identifiability rather than from a construct-count
+threshold, and the datasets are labelled: Norman **131/131 `CONSTRUCT_LEVEL`**;
+Wessels 126 `CONSTRUCT_REPLICATED`, all of which are *position swaps* and so give
+cross-position concordance rather than guide-sequence replication. **Not
+mitigated:** no label makes a single-construct design answer a gene-level
+question. That needs a screen with reagent-distinct constructs per pair.
 
 ## 3. Issues examined and found not to be problems
 

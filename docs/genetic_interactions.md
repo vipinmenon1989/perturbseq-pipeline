@@ -378,7 +378,7 @@ Where each default comes from:
 
 | File | One row per | Key columns |
 |---|---|---|
-| `tables/interaction_coverage.csv` | candidate pair | group counts, replicate / batch / guide representation, `phi_ab`, `burden_corr`, `condition_number`, `design_rank`, `feasibility`, `reason`, `fitted` |
+| `tables/interaction_coverage.csv` | candidate pair | group counts, replicate / batch / guide representation, `n_constructs_ab`, `interaction_scope`, `phi_ab`, `burden_corr`, `condition_number`, `design_rank`, `feasibility`, `reason`, `fitted` |
 | `tables/interaction_effect_matrix.csv` | fitted pair x gene | the interaction effect on `response_scale` |
 | `tables/interaction_significance.csv` | (fitted pair, gene) | effect, SE, CI, p, BH q, `inference_method`, `inference_level`, the four group means, the additive prediction, `effect_without_guide_burden`, flags |
 | `tables/interaction_summary.csv` | fitted pair | magnitude, significant up/down counts, `pair_pvalue_resample` + BH, `gc_lambda`, `empirical_fdr_of_calls`, `median_minimum_detectable_effect`, `pattern`, `interpretation`, `limitations` |
@@ -404,6 +404,60 @@ of the individual effects*, which are in the per-gene table. And a statistical
 interaction is not a physical interaction: it is not evidence of a protein
 complex, a direct regulatory link, or a causal mechanism.
 
+### What the estimate is about: `interaction_scope`
+
+A pair can be estimated precisely and still license no statement about the *gene
+pair*. How far a number generalises is a property of the design, not of the fit,
+so `tables/interaction_coverage.csv` carries an explicit qualifier.
+
+| `interaction_scope` | When | What it licenses |
+|---|---|---|
+| `CONSTRUCT_LEVEL` | designed mode; exactly one construct delivers A+B | A statement about **that construct**. Not about the gene pair. |
+| `CONSTRUCT_REPLICATED` | designed mode; two or more distinct constructs deliver A+B | A construct offset is no longer collinear with the interaction. Gene-level reading needs **concordance across those constructs**, which you must check. |
+| `INDEPENDENT_COOCCURRENCE` | high-MOI mode | A and B meet through independently delivered guides, so no one construct is confounded with the pair. |
+| `NOT_SEPARABLE` | pair not fitted, or no construct annotation | Unanswered. Do not assume either way. |
+
+**Why one construct is a hard boundary.** With a single construct behind the
+A+B group, a construct-specific offset — an off-target effect of that particular
+guide pair, a slot effect, a clone effect — enters the four-group contrast
+through the *same column* as the interaction. The two are algebraically
+indistinguishable: no amount of data separates them, and the standard error
+shrinks around the wrong quantity as cells accumulate. The one/many boundary is
+therefore identifiability, not a quality threshold, and no other count is used.
+
+**`CONSTRUCT_REPLICATED` is not guide-sequence replication.** The label counts
+*distinct constructs*; it says nothing about what differs between them. Two
+constructs that swap the same two spacers between position 1 and position 2 are
+counted here, and that is **cross-position concordance**, not independent
+guide-sequence replication. Only the library annotation can tell the two apart,
+and the pipeline does not have it. Six different things are easy to conflate:
+
+* **Construct-level estimate** — the effect of one specific reagent.
+* **Gene-level evidence** — concordance across constructs that differ in reagent.
+* **Independent guide-sequence replication** — distinct spacers against the same
+  gene. Requires a library annotation mapping construct → spacer.
+* **Cross-position concordance** — the same spacers in swapped slots. Controls
+  for slot, not for sequence.
+* **Technical replication** — the same library across lanes or captures. This is
+  the `lane` / batch axis, not this column.
+* **Biological replication** — independent transductions or donors. This is the
+  `replicate` axis, and it is what `inference_level` reports.
+
+**A label is never inferred from a label.** `n_constructs_ab` counts distinct
+values of `pair_assignment`, or of `guide_id` when the former is absent. If a
+value seen on the A+B cells also appears on a single-target arm, it is naming a
+*guide* rather than the construct that delivers the pair; counting those would
+manufacture replication that is not there, so the scope is reported as
+`NOT_SEPARABLE` instead.
+
+**In the validation datasets.** Norman 2019: **131 of 131** fitted gene pairs are
+`CONSTRUCT_LEVEL` — every double appears as exactly one construct, in one gene
+order, so none of those estimates is construct-independent evidence about the
+gene pair. Wessels 2023: 126 `CONSTRUCT_REPLICATED` and 16 `CONSTRUCT_LEVEL`,
+but every one of the two-construct pairs is a **position swap** of the same
+array, so they give cross-position concordance and not guide-sequence
+replication.
+
 ## 10. Limitations
 
 * Pairwise only. Three-way and higher terms are deliberately out of scope.
@@ -414,9 +468,21 @@ complex, a direct regulatory link, or a causal mechanism.
 * The reference group in high-MOI mode still carries other perturbations.
 * Non-significance is not additivity.
 * The negative-control pseudo-pairs calibrate the *test*; they cannot validate
-  the biological interpretation.
+  the biological interpretation. In a **designed** two-position library they are
+  not even a valid null — see §4 of `GENETIC_INTERACTION_FINAL_REPORT.md`. Real-data
+  false-positive calibration is **unmeasured** in the three validation datasets.
+* A single-construct pair is a statement about a reagent, not about a gene pair.
+  Read `interaction_scope` before any biological claim; 131 of 131 Norman pairs
+  are `CONSTRUCT_LEVEL`.
 * Knockdown efficiency is not modelled: a pair whose two targets differ in
   knockdown strength can depart from additivity for that reason alone.
+* **Resampling output is not reproducible across runs.** The per-pair bootstrap
+  RNG is seeded through Python's `hash()` of the target names, which is
+  randomised per process, so `run.seed` does not fix it. Effects, standard
+  errors and intervals are deterministic; p-values, FDRs, `significant`,
+  `gc_lambda` and the `pattern` / `interpretation` labels are not. Setting
+  `PYTHONHASHSEED` before the run makes them reproducible as a stopgap. Tracked
+  as P1-6.
 * For a very strong departure the two-sided tail underflows and `pval` / `fdr`
   are written as exactly `0.0`. Read those as "below double precision"
   (< 1e-300), not as a literal zero.
