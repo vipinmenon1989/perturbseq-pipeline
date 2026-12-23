@@ -389,7 +389,7 @@ def build_slides(fig: Path, ws: Path) -> List[Slide]:
             "Supported: the estimator, its SYNTHETIC calibration, its refusal framework, and that it changes nothing when off",
             "Not supported: biological interaction mechanism, construct-independent gene-level claims, replicate-level inference without replicates",
             "Unmeasured: real-data false-positive calibration — no valid null exists in these libraries",
-            "Fix before quoting any number: P1-6 — the resampling RNG is seeded through Python's randomised hash(), so p-values are not reproducible across runs",
+            "Fixed after the freeze: P1-6 — bootstrap seeds are now derived with SHA-256, not Python's randomised hash(), so every number here is regenerable",
             "Open items are listed as P1/P2 in GENETIC_INTERACTION_INDEPENDENT_AUDIT.md, none of them P0",
         ],
         footer="GENETIC_INTERACTION_FINAL_REPORT.md · GENETIC_INTERACTION_INDEPENDENT_AUDIT.md",
@@ -401,14 +401,18 @@ def build_slides(fig: Path, ws: Path) -> List[Slide]:
             "or replicate-level inference on Norman or Wessels, which have no documented biological "
             "replicates.\n\n"
             "One defect was found after the freeze, by re-running the same commit twice and comparing. "
-            "The per-pair bootstrap RNG is seeded from Python's hash() of the two target names, and Python "
-            "randomises string hashing per process, so run.seed does not actually control the resampling. "
-            "Point estimates, standard errors and intervals are bit-identical run to run; p-values and the "
-            "call set are not - two runs of the same commit on Wessels gave 475 and 469 calls, with 12 "
-            "flipping. The estimator is sound and the calibration results stand, because Monte Carlo error "
-            "at 200 resamples is expected; what is broken is provenance, since a number in a figure cannot "
-            "be regenerated. It is a one-line fix, but it moves every p-value, so it needs its own "
-            "validation re-run rather than being slipped into this PR.\n\n"
+            "The per-pair bootstrap RNG was seeded from Python's hash() of the two target names, and Python "
+            "randomises string hashing per process, so run.seed did not control the resampling. Point "
+            "estimates, standard errors and intervals were bit-identical run to run; p-values and the call "
+            "set were not - two runs of the same commit on Wessels gave 475 and 469 calls, with 12 "
+            "flipping. The estimator was never in question, but provenance was: a number in a figure could "
+            "not be regenerated.\n\n"
+            "It is fixed. Seeds now come from the repository's existing SHA-256 derivation, keyed on the "
+            "configured seed and the two target names sorted, and ten tests run the stage in separate "
+            "interpreters - including under four PYTHONHASHSEED settings - and require bit-identical "
+            "tables. Because the fix moves every p-value it was followed by a full validation re-run, not "
+            "slipped in: every deterministic quantity came back identical to the last digit, and every "
+            "resampling-derived one moved by less than one Monte Carlo standard error.\n\n"
             "The open P1 items are in the audit document and I would rather discuss them than bury them."
         ),
     ))
@@ -476,16 +480,16 @@ def build_slides(fig: Path, ws: Path) -> List[Slide]:
             "In a designed two-position library, carrying the NTC guide at position 2 IS the event 'no second "
             "gene there'. So for a pseudo-pair (X, NTC@p2) the 'X only' arm is made of cells carrying X AND "
             "some other gene, whose real effects enter the contrast. The pseudo-pair measures 'X with a "
-            "partner gene vs X with a control' - a biological quantity, not a null. The Norman rate of 0.111 "
-            "and the Wessels rate of 0.067 are therefore NOT false-positive rates and must not be read as "
-            "calibration, in either direction.\n\n"
+            "partner gene vs X with a control' - a biological quantity, not a null. Rejection rates from "
+            "these pseudo-pairs are therefore NOT false-positive rates and must not be read as calibration "
+            "in either direction, so none is quoted here.\n\n"
             "No valid real-data negative control exists in these datasets: Norman fixes slot 2 to NegCtrl0, "
             "so there is no NTC-by-NTC contrast across both slots, and in Wessels the double-non-targeting "
             "combinations carry 7 to 28 cells - far below the coverage a pair needs. Real-data "
             "false-positive calibration is therefore unmeasured, and no substitute number is offered.\n\n"
             "What IS measured is synthetic calibration, against known planted truth, and it is reported "
-            "separately on the synthetic slides: Type I error 0.045-0.052 at a nominal 0.05, CI coverage "
-            "0.947-0.956. The real screens contribute the genomic-control factors - Norman median 1.007, "
+            "separately on the synthetic slides: Type I error 0.044-0.052 at a nominal 0.05, CI coverage "
+            "0.947-0.956. The real screens contribute the genomic-control factors - Norman median 1.003, "
             "Wessels 1.000 - which say the resampling null agrees with the parametric reference, and that "
             "is a different and weaker statement than a false-positive rate.\n\n"
             "The curve plotted here is the p-value distribution of the TESTED pairs, which is expected to "

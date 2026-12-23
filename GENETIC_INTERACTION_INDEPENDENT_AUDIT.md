@@ -231,3 +231,28 @@ What should **not** be claimed on this evidence: any biological mechanism for a
 specific pair; replicate-level generality from Norman or Wessels; or that the
 high-MOI interaction path has been validated on real data, which it has not,
 because no real dataset had the coverage to exercise it.
+
+---
+
+## Addendum — 2026-12-22, after the Phase XIV seed correction
+
+This audit is a **frozen record**: its numbers are those produced at the commit
+it was written against, with the pre-correction bootstrap seeding, and they have
+deliberately not been edited.
+
+One defect found after it was written, **P1-6** (per-pair bootstrap seeds derived
+from Python's per-process-salted `hash()`), is fixed in `dc77449`. Point
+estimates, standard errors and intervals were never affected and are bit-identical
+across the change; p-values, FDRs and call sets moved by the Monte Carlo error
+that was always present. The call counts quoted above — 19,964 on Norman, 481 on
+Wessels — are therefore one valid draw; the current run gives 19,912 and 477.
+
+The pseudo-pair rejection rates quoted above (0.111 on Norman, 0.067 on Wessels)
+are **not** false-positive rates, for the structural reason given in §P1-1, and
+they are no longer quoted in the current deliverables: control-pair per-gene
+p-values are not written to `interaction_significance.csv`, so those figures
+cannot be regenerated from shipped outputs.
+
+Current numbers are in `GENETIC_INTERACTION_FINAL_REPORT.md`; the re-validation
+evidence is in
+`GeneticInteractionReview/validation/P14_SEED_CORRECTION_VALIDATION.md`.

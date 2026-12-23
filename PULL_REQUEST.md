@@ -189,7 +189,7 @@ FDR of 0.95, which is itself worth raising with the owners of `regression.py`.
 
 **Robustness** (both designed screens): sign agreement between the log and
 linear scales is 0.998 / 1.000 on called genes (magnitudes are not comparable);
-split-half agreement across lanes is 0.89 / 0.94 (median per pair, called genes)
+split-half agreement across lanes is 0.89 / 0.96 (median per pair, called genes)
 and 0.59 / 0.21 pooled over every (pair, gene), where most cells carry no signal.
 Both numbers are reported.
 
@@ -229,11 +229,13 @@ was fixed here.
 ## 12. Tests
 
 ```
-1 failed, 409 passed in 972 s
+1 failed, 419 passed in 1407 s
 ```
 
-410 collected tests, **54 new** (50 functions in
-`tests/test_genetic_interactions.py`, one parametrised over five effect sizes).
+420 collected tests, **66 new** against `main` (354 collected there). 64 of them
+are the stage's own: `tests/test_genetic_interactions.py` and
+`tests/test_genetic_interactions_reproducibility.py`, the latter running the
+stage in separate interpreters to pin cross-process reproducibility.
 
 The single failure, `test_golden_file_is_current`, is pre-existing on `main` —
 see §11. No test was weakened, skipped or rewritten to obtain a pass, and no
@@ -256,14 +258,16 @@ reused across resamples, and gene chunks follow the existing
 `scaling.effect_gene_chunk` policy, so no dense cells × genes matrix is built.
 Measured on the real runs (from each run's `interaction_qc.csv`):
 
-| Run | Cells | Pairs fitted | Genes | Seconds | Peak RSS |
+| Run | Cells | Pairs fitted | Genes | Stage seconds | RSS after the stage |
 |---|---|---|---|---|---|
-| Norman 2019 | 91,147 | 131 | 1,248 | 456 | 23.7 GB |
-| Wessels 2023 | 30,707 | 142 | 857 | 116 | 5.8 GB |
-| Yao guide-pooled | 23,970 | 0 | — | 38 | 7.9 GB |
-| Yao conventional | 64,923 | 0 | — | 124 | 19.4 GB |
+| Norman 2019 | 91,147 | 131 | 1,248 | 508 | 15.9 GB |
+| Wessels 2023 | 30,707 | 142 | 857 | 120 | 3.8 GB |
+| Yao guide-pooled | 23,970 | 0 | 970 | 28 | 6.6 GB |
+| Yao conventional | 64,923 | 0 | 1,047 | 136 | 15.1 GB |
 
-(The peak RSS is the whole pipeline process, not the stage alone.)
+Stage seconds are wall-clock for stage 5c alone, on a shared 16-core
+allocation; RSS is the whole pipeline process at the end of the stage, not the
+stage alone and not a peak.
 
 ## 14. Known limitations
 
@@ -289,14 +293,11 @@ Measured on the real runs (from each run's `interaction_qc.csv`):
   Norman is `CONSTRUCT_LEVEL` for 131 of 131. This is a property of the
   available libraries, not of the estimator.
 * Knockdown efficiency is not modelled.
-* **Resampling results are not reproducible across runs (P1-6).** The per-pair
-  bootstrap RNG is seeded from `abs(hash((a, b, seed)))`, and Python randomises
-  string hashing per process, so `run.seed` does not control it. Effects,
-  standard errors and intervals are unaffected and bit-identical run to run;
-  p-values, FDRs and call sets are not — two runs of the same commit on Wessels
-  gave 475 and 469 calls with 12 flipping. This was found by independent review
-  after the freeze and is **not** fixed in this PR: the one-line fix moves every
-  p-value and needs its own validation re-run.
+* **The pair-level omnibus is decided by the draw rather than the data when a
+  design has very few resampling blocks.** With 4 blocks the attainable
+  p-values are quantised and the statistic can sit on the 0.05 boundary. The
+  stage annotates `pair_test_note` below 10 blocks; read the per-gene results
+  on such designs.
 
 ## 15. Reproduction
 

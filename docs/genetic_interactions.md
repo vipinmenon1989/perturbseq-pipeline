@@ -239,6 +239,15 @@ genes passed; `interaction_summary.csv` carries a separate pair-level
 column. When the number of resampling blocks is small — a handful of replicates
 — that omnibus is coarse and conservative, and `pair_test_note` says so.
 
+How coarse is worth seeing concretely. With 4 blocks the attainable two-sided
+p-values are `(1 + k)/201`, so the statistic steps through 0.0498, 0.0547,
+0.0746 and cannot land between them; a design in that regime can sit on the
+0.05 boundary and be moved across it by the resampling draw alone. In the
+`biological_replicates` validation scenario that is exactly what happened: the
+seed correction moved all 12 datasets from 0.0498 to 0.0746, taking the fraction
+of pairs with pair-level p ≤ 0.05 from 0.75 to 0.00, while per-gene power stayed
+at 1.000. **On such designs read the per-gene results, not the omnibus.**
+
 ## 4. Feasibility and refusal
 
 Every candidate pair is classified **from the design alone, before any

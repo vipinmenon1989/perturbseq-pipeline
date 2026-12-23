@@ -90,7 +90,7 @@ rate is not a false-positive rate. Neither public library contains a valid null
 for a pair, so **real-data false-positive calibration is unmeasured** and no
 substitute number is offered. See §G and P1-1.
 
-What the real screens *do* supply is `gc_lambda` (Norman median 1.007, Wessels
+What the real screens *do* supply is `gc_lambda` (Norman median 1.003, Wessels
 1.000): the resampling null agrees with the parametric reference. That is a
 weaker and different claim than a false-positive rate, and it is worth keeping
 the two apart.
@@ -323,22 +323,25 @@ worked converters are in `scripts/public_datasets/`.
 
 **Q25b. If I re-run this next month, do I get the same numbers?**
 
-The estimates yes, the p-values **no** — and that is a defect, tracked as P1-6.
+Yes — everything, given the same `seed`. That was **not** true until recently,
+and the defect is worth describing because of how it was found.
 
-Point estimates, standard errors and confidence intervals are bit-identical
-across runs; this was checked by running the same commit twice on Wessels and
-comparing all 121,694 hypotheses. But the per-pair bootstrap RNG is seeded from
-`abs(hash((target_a, target_b, seed)))`, and Python randomises the hash of
-strings **per process**, so `run.seed` does not actually control the resampling.
+Point estimates, standard errors and confidence intervals were always
+bit-identical across runs; this was checked by running the same commit twice on
+Wessels and comparing all 121,694 hypotheses. But the per-pair bootstrap RNG was
+seeded from `abs(hash((target_a, target_b, seed)))`, and Python randomises the
+hash of strings **per process**, so `run.seed` did not control the resampling.
 The two runs gave 475 and 469 calls, with 12 flipping — about 2 % of the call
-set.
+set. The estimator was never in question; *provenance* was, because a number
+quoted in a figure could not be regenerated.
 
-The estimator is sound and the calibration results stand: Monte Carlo error at
-`n_resamples: 200` is expected, and the synthetic study averages over it. What
-is broken is *provenance* — a number quoted in a figure cannot be regenerated.
-Until it is fixed, set `PYTHONHASHSEED` before the run and the output becomes
-reproducible. The real fix is one line, but it moves every p-value, so it needs
-its own validation re-run rather than being slipped in quietly.
+It is fixed (P1-6, commit `dc77449`). Seeds now come from `compute.derive_seed`,
+the SHA-256 derivation the rest of the repository already uses, keyed on the
+configured seed and the two target names sorted so that A+B and B+A share a
+draw. Because the fix moves every p-value, the whole validation was re-run
+against it rather than assumed: every deterministic quantity came back identical
+to the last digit, and every resampling-derived one moved by less than one Monte
+Carlo standard error.
 
 It is worth saying how this was found: not by the test suite.
 `test_execution_is_deterministic` calls the stage twice in **one process**,
@@ -365,6 +368,7 @@ re-ran the whole pipeline from two separate checkouts and diffed the tables.
   substitute empirical number is offered.
 * **A single-construct pair measures a reagent, not a gene pair.** Read
   `interaction_scope` before any biological claim.
-* **Resampling output is not reproducible across runs** until P1-6 is fixed.
-  Estimates and intervals are; p-values and call sets are not.
+* **The pair-level omnibus is uninformative when a design has very few
+  resampling blocks** (fewer than 10; the stage says so in `pair_test_note`).
+  Read the per-gene results there.
 * One external dataset is one external dataset.
