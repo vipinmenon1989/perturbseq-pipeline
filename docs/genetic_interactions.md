@@ -179,6 +179,39 @@ resampled data set give the empirical FDR of the call set
 Standard errors and confidence intervals are heteroscedasticity-robust (HC1),
 optionally clustered on `se_cluster_key`.
 
+### 3.3a The bootstrap seed, and why it is derived the way it is
+
+A reported p-value has to be regenerable, so the resampling draw must be a
+function of the pair and the configured seed, and of nothing else. Each pair
+gets its own stream:
+
+```
+base       = genetic_interactions.seed, or run.seed when that is unset
+identifier = "|".join(sorted((target_a, target_b)))
+seed       = int(sha256(f"{base}_{identifier}").hexdigest()[:8], 16) % (2**31 - 1)
+```
+
+This reuses `compute.derive_seed`, the derivation the rest of the repository
+already uses for the same purpose.
+
+**Python's built-in `hash()` must not be used here.** String hashing is salted
+per process (PEP 456), so a seed derived from it changes on every run and
+`run.seed` controls nothing. That was a real defect in this stage (P1-6): point
+estimates and standard errors were unaffected, but p-values, FDRs and the call
+set moved between runs of identical code — on Wessels, 12 of 475 calls. It is
+fixed, and `tests/test_genetic_interactions_reproducibility.py` pins it by
+running the stage in **separate processes**, including under several
+`PYTHONHASHSEED` values. An in-process determinism test cannot catch this class
+of bug, because the salt is fixed for a process's lifetime.
+
+The identifier is sorted so that A+B and B+A derive the same seed: they are one
+hypothesis, so pair-order invariance has to cover the resampling and not only
+the point estimate.
+
+Changing `seed` changes the draw and therefore the Monte Carlo realisation of
+every p-value, by an amount of order `sqrt(p(1-p)/n_resamples)`. It does not
+change the estimates, the intervals, or the null distribution being sampled.
+
 ### 3.4 Replicate-level inference
 
 When `replicate_key` names an obs column with at least `min_replicates` levels in
@@ -476,13 +509,11 @@ replication.
   are `CONSTRUCT_LEVEL`.
 * Knockdown efficiency is not modelled: a pair whose two targets differ in
   knockdown strength can depart from additivity for that reason alone.
-* **Resampling output is not reproducible across runs.** The per-pair bootstrap
-  RNG is seeded through Python's `hash()` of the target names, which is
-  randomised per process, so `run.seed` does not fix it. Effects, standard
-  errors and intervals are deterministic; p-values, FDRs, `significant`,
-  `gc_lambda` and the `pattern` / `interpretation` labels are not. Setting
-  `PYTHONHASHSEED` before the run makes them reproducible as a stopgap. Tracked
-  as P1-6.
+* The resampling is a Monte Carlo procedure: at `n_resamples: 200` a p-value
+  carries a Monte Carlo error of order `sqrt(p(1-p)/200)`. It is reproducible —
+  the draw is a deterministic function of the pair and the configured seed
+  (§3.3a) — but changing `seed` moves it, and two different seeds are two
+  equally valid realisations rather than a disagreement.
 * For a very strong departure the two-sided tail underflows and `pval` / `fdr`
   are written as exactly `0.0`. Read those as "below double precision"
   (< 1e-300), not as a literal zero.

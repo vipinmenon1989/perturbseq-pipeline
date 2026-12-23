@@ -121,6 +121,7 @@ from scipy import linalg, sparse
 from scipy.stats import t as _tdist
 
 from .cluster import LOGNORM_LAYER
+from .compute import derive_seed
 from .config import Config
 from .perturbation import benjamini_hochberg
 
@@ -1074,6 +1075,26 @@ class _PairFit:
     effect_no_burden: Optional[np.ndarray] = None
 
 
+def _pair_seed(cfg: Config, a: str, b: str) -> int:
+    """Deterministic bootstrap seed for one pair.
+
+    The resampling draw has to be a function of the *pair* and the configured
+    seed and of nothing else, so that a reported p-value can be regenerated.
+    Python's built-in ``hash()`` cannot be used for this: string hashing is
+    salted per process (PEP 456), so the same pair gets a different seed on
+    every run and ``run.seed`` controls nothing. This reuses the repository's
+    existing stable derivation, :func:`compute.derive_seed`, which takes a
+    SHA-256 digest of ``f"{base_seed}_{identifier}"``.
+
+    The identifier is the two target names sorted and joined, so that A+B and
+    B+A derive the *same* seed: they are one hypothesis, and the pair-order
+    invariance of the result must extend to the resampling, not only to the
+    point estimate.
+    """
+    base = int(cfg.genetic_interactions.seed if cfg.genetic_interactions.seed is not None else cfg.run.seed)
+    return derive_seed(base, "|".join(sorted((str(a), str(b)))))
+
+
 def _multipliers(rng: np.random.Generator, n_blocks: int, n_resamples: int, kind: str) -> np.ndarray:
     """Wild-bootstrap multipliers, one per (block, resample); mean 0, variance 1.
 
@@ -1105,9 +1126,7 @@ def _fit_pair(
     block_levels = np.unique(blocks)
     n_blocks = block_levels.size
     B = int(gcfg.n_resamples)
-    rng = np.random.default_rng(
-        abs(hash((design.a, design.b, int(gcfg.seed if gcfg.seed is not None else cfg.run.seed)))) % (2**32)
-    )
+    rng = np.random.default_rng(_pair_seed(cfg, design.a, design.b))
     V = _multipliers(rng, n_blocks, B, str(gcfg.resample_weights))
     se_clusters = ctx.se_clusters[rows] if ctx.se_clusters is not None else None
     xa = X[:, 0] > 0
