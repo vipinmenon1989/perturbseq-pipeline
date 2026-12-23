@@ -26,19 +26,37 @@ and a multi-million-cell screen on an HPC node.
 **1 · Quality control**
 Standard single-cell QC (genes/UMIs per cell, mitochondrial, ribosomal and
 hemoglobin fractions, per-lane breakdowns) *plus* Perturb-seq-specific guide QC:
-guide UMI depth, guides detected per cell (MOI), top-vs-second guide dominance,
+guide UMI depth, guides *detected* per cell, top-vs-second guide dominance,
 assignment outcome per lane, and guide/target library representation. Every
 loaded cell is also written to an all-cells `.h5ad` before any filter, so the
 before/after cell counts are on disk, not only in the report.
 
+Guides detected per cell is a **detection** statistic, not viral MOI and not a
+count of successful perturbations: it depends on guide capture efficiency,
+sequencing depth and the calling threshold, and a guide can be present without
+editing or edit without being captured. Treat it as what it is — how many guides
+the assay saw.
+
+One label has not caught up with that. `tables/guide_qc.csv` still carries a row
+called *"Estimated MOI (mean guides/cell)"*, which is the mean number of guides
+**detected**, not an estimate of the viral multiplicity of infection. The string
+is pinned by the golden-reference file described under [Testing](#testing), so
+renaming it would turn a dependency-version test failure into a data-table one
+for every user. It is left alone and documented here instead: read that row as
+mean guides detected per cell.
+
 **2 · Guide assignment**
-Three modes, selected with `guides.assignment_mode`. `single_guide` (the default)
+Four modes, selected with `guides.assignment_mode`. `single_guide` (the default)
 assigns each cell to its dominant guide. `dual_guide_pair` resolves the
 strongest guide of each scaffold class and interprets the pair through an
 optional construct reference. `high_moi` calls every guide above a per-cell
 threshold and stores a cells x targets membership matrix in
 `obsm['perturbation_membership']` (see [docs/high_moi_assignment.md](docs/high_moi_assignment.md)).
-All three write the same `obs['target_gene']` and `obs['perturbation_class']`
+`precomputed_membership` takes a published per-cell assignment — a binary
+matrix or a delimited obs column — and writes the same membership contract
+without inventing the guide UMI counts that were never deposited; the
+UMI-derived columns are left as `NaN` rather than filled in.
+All four write the same `obs['target_gene']` and `obs['perturbation_class']`
 columns, which every later stage reads; in `high_moi` mode that label is the
 cell's primary (highest-UMI) target, and the statistical stages (perturbation
 strength, enrichment, modules, distance) use the membership matrix instead, with
@@ -72,9 +90,11 @@ appears across several guides, a single-guide artefact does not. Set
 `enrichment.stratify_by: lane_id` on a multi-lane run for a Cochran–Mantel–
 Haenszel test that controls for lane differences in cluster composition.
 
-On the demo lane this recovers SMARCC1 (core SWI/SNF) taking over one cluster,
-and EZH2 with SUZ12 — both core PRC2 subunits — independently landing in the
-same one.
+On the demo lane this recovers SMARCC1 (core SWI/SNF) taking over one cluster —
+odds ratio 382, all 5 guides agreeing — and EZH2 (OR 39.4, 4/6 guides) with
+SUZ12 (OR 31.2, 4/5 guides), both core PRC2 subunits, independently landing in
+the same other cluster. Two different complexes, two different destinations,
+each supported by several guides rather than one.
 
 **6 · Per-cell perturbation response (PS score)** *(optional)*
 Sections 4 and 5 treat all cells carrying a guide as one group, but a perturbed
@@ -256,18 +276,25 @@ node. No GPU needed; when one is present and the `gpu` extra is installed,
 ## Additional Optional Analyses
 
 The pipeline above is unchanged. Everything in this section is **off unless you
-ask for it**, and exists for experiments whose cells are *not* one homogeneous
-population — primary tissue, differentiated cultures, co-cultures, stem-cell
-systems and organoids.
+ask for it**, and each extension answers a different kind of question.
+
+Two of them are about *where* a perturbation acts, and they need a heterogeneous
+system — primary tissue, differentiated cultures, co-cultures, stem-cell systems,
+organoids. The third is about *what two perturbations do together*, and it has
+nothing to do with tissue heterogeneity: it applies to an ordinary homogeneous
+cell-line screen, which is where combinatorial libraries are usually run.
 
 ```bash
 perturbseq-pipeline run -c config.yaml                 # default, unchanged
 perturbseq-pipeline run -c config.yaml --cell-type     # + per-cell-type analysis
 perturbseq-pipeline run -c config.yaml --organoid      # + organoid analyses (includes --cell-type)
+# pairwise genetic interactions have no flag: enable them in the config
 ```
 
-Both flags only ever switch modes **on**, and both are recorded in the resolved
-configuration, the run manifest and the report.
+The two flags only ever switch modes **on**, and both are recorded in the
+resolved configuration, the run manifest and the report. The genetic-interaction
+stage is enabled with `genetic_interactions.enabled: true` and is likewise
+recorded in all three.
 
 ### Cell-type-specific Perturb-seq analysis
 
@@ -338,7 +365,159 @@ Details: [`docs/organoid_analysis.md`](docs/organoid_analysis.md),
 [`docs/trajectory_and_programs.md`](docs/trajectory_and_programs.md),
 [`docs/atlas.md`](docs/atlas.md).
 
+### Pairwise genetic interaction analysis
+
+> **Does combining two genetic perturbations produce a transcriptional response
+> that cannot be explained by their individual effects?**
+
+Every other stage in this pipeline — including the high-MOI membership
+regression — answers "what does perturbing gene A do?". It returns one effect
+per target. That is the complete answer for a single-gene screen and an
+incomplete one the moment a cell carries two perturbations, because redundancy,
+buffering and epistasis live in the gap between what two perturbations do apart
+and what they do together.
+
+This stage estimates that gap. For a pair (A, B) and each downstream gene:
+
+```
+I = [ Y(A and B) − Y(A alone) ] − [ Y(B alone) − Y(reference) ]
+```
+
+the departure from additivity, fitted as the product-term coefficient of a model
+that also carries both main effects, the covariates, and — in a random high-MOI
+screen — the main effects of the targets that co-occur with the pair.
+
+**Two designs, one estimator, different statistical handling.**
+
+| | `method: designed` | `method: high_moi` |
+|---|---|---|
+| Experiment | a combinatorial library: A, B and A+B are deliberate conditions | random co-infection; "A only" means *carries A, not B* |
+| Reference | cells carrying only non-targeting guides | the same, with co-occurring targets modelled |
+| Nuisance | lane, depth, guide burden | the above plus the main effects of co-occurring targets, ridge-penalised |
+| Typical failure | too few A+B cells | the pair never co-occurs often enough to identify |
+
+`method: auto` resolves from the assignment mode and the observed targets per
+cell, and **raises** rather than guessing when the design is ambiguous.
+
+**A dual-guide assignment is not two perturbed genes.** Two guides against the
+*same* gene is one perturbation with two reagents; two guides against different
+genes is a pair; a designed A+B construct is a pair delivered by one reagent.
+The stage distinguishes these from the membership matrix and refuses the cases
+it cannot identify, rather than treating "two guides" as "two genes".
+
+**Enabling it.** Off by default. The minimum that does anything:
+
+```yaml
+genetic_interactions:
+  enabled: true
+  method: designed        # or high_moi, or auto
+```
+
+Run it the ordinary way — there is no separate script and no flag:
+
+```bash
+perturbseq-pipeline run -c config.yaml
+```
+
+**Metadata it needs.** A membership matrix (`obsm['perturbation_membership']`,
+written by any of the guide-assignment modes, including the
+`precomputed_membership` adapter for published per-cell calls), a non-targeting
+control set, and a batch column if lanes differ. A replicate column is optional:
+with one, inference is replicate-level; without one, results are labelled
+within-screen and `EXPLORATORY_ONLY` rather than quietly promoted.
+
+**What it writes**, in `tables/`:
+
+| File | Contents |
+|---|---|
+| `interaction_coverage.csv` | every candidate pair, its feasibility status and reason, group sizes, design diagnostics, `interaction_scope` |
+| `interaction_effect_matrix.csv` | pairs × genes departures from additivity — **fitted pairs only** |
+| `interaction_significance.csv` | per (pair, gene) effect, robust SE, CI, p-value, BH FDR |
+| `interaction_summary.csv` | per pair: call counts, pair-level omnibus p, `gc_lambda`, minimum detectable effect, pattern, limitations |
+| `interaction_qc.csv` | run-level diagnostics |
+
+**It refuses before it estimates.** Every candidate is classified from the
+design alone, before an expression value is read — `TESTABLE`,
+`EXPLORATORY_ONLY`, `INSUFFICIENT_COVERAGE`, `NOT_IDENTIFIABLE`, `CONFOUNDED`,
+`NO_VALID_REFERENCE`, `NOT_SUPPORTED`. A refused pair is **absent** from the
+effect matrix, never written as a zero, and a ridge penalty is never used to
+make a non-identifiable pair finite.
+
+**Construct-level versus gene-level.** If one construct delivers a pair, a
+construct-specific effect — an off-target, a cassette-position effect — enters
+the contrast through the *same column* as the interaction, and no estimator on a
+four-group design can separate them. Every pair therefore carries
+`interaction_scope`: `CONSTRUCT_LEVEL`, `CONSTRUCT_REPLICATED`,
+`INDEPENDENT_COOCCURRENCE` or `NOT_SEPARABLE`. This is identifiability, not
+quality, and `CONSTRUCT_REPLICATED` is **not** a claim of independent
+guide-sequence replication.
+
+**Supported and unsupported designs.**
+
+| Supported | Not supported |
+|---|---|
+| designed combinatorial libraries with all four groups | pairs with no reference group |
+| random high-MOI with sufficient co-occurrence | pairs that never co-occur, or always co-occur |
+| published per-cell assignments via `precomputed_membership` | three or more genes jointly — deliberately out of scope |
+| cell-level or replicate-level inference | context-specific interactions — deliberately out of scope |
+
+**What the validation datasets each establish**, and what they do not:
+
+* **Norman 2019** supports **construct-level** interaction estimation. All 131
+  designed pairs are fitted, and all 131 are `CONSTRUCT_LEVEL` — each double
+  appears as exactly one construct, in one gene order.
+* **Wessels 2023** supports **cross-position** assessment: 142 of 158 pairs
+  fitted, 126 of them with the pair present in both array positions. Those are
+  position swaps of the same array, so this is **not** independently verified
+  guide-sequence replication.
+* **Yao 2024** supports high-MOI **individual-effect** benchmarking and serves
+  as an interaction **feasibility** case: of 59,839 co-occurring target pairs
+  the most frequent appears in 8 cells, and all 200 assessed candidates are
+  refused. It demonstrates correct refusal, not interaction recovery.
+* **Real-data false-positive calibration is unmeasured.** Neither designed
+  library contains a valid negative control for a *pair*.
+* **Synthetic calibration has been independently evaluated** against known
+  planted truth and re-evaluated after the seeding correction.
+
+Method, defaults and limitations in full:
+[`docs/genetic_interactions.md`](docs/genetic_interactions.md). Example configs:
+`config/example_genetic_interactions_designed.yaml` and
+`config/example_genetic_interactions_high_moi.yaml`. Runnable demonstration
+needing no download:
+[`notebooks/genetic_interactions_demo.ipynb`](notebooks/genetic_interactions_demo.ipynb).
+
 ### Which mode should I use?
+
+Three **independent** choices. They are not alternatives to one another: a
+high-MOI organoid screen with a genetic-interaction stage is a legitimate
+combination, and so is a plain cell-line screen with none of them.
+
+**1 · Guide assignment and experimental design** — set by your library.
+
+| Assignment mode | Use when | Produces |
+|---|---|---|
+| `single_guide` | one guide per cell | one target per cell |
+| `dual_guide_pair` / `pair` | a two-position construct | the construct's targets; **two guides against one gene is still one perturbation** |
+| `high_moi` | several guides per cell, from guide UMI counts | a membership matrix over targets |
+| `precomputed_membership` | the study published per-cell calls, not guide UMIs | the same membership matrix, from the published calls, with no fabricated counts |
+
+**2 · Biological context** — set by your sample.
+
+| Context | Flag | Needs |
+|---|---|---|
+| homogeneous cell line (default) | none | nothing extra |
+| cell-type-specific | `--cell-type` | a cell-identity source |
+| organoid | `--organoid` (includes `--cell-type`) | identity source + an experimental-unit column |
+
+**3 · Analytical objective** — set by your question.
+
+| Objective | Enable | Works with |
+|---|---|---|
+| per-target effects (default) | always on | every assignment mode |
+| individual-effect deconvolution in multi-target cells | `regression.enabled: true` | `high_moi`, `precomputed_membership` |
+| pairwise genetic interactions | `genetic_interactions.enabled: true` | designed combinatorial libraries, or high-MOI with enough co-occurrence |
+
+What each context flag adds:
 
 | Functionality | default | `--cell-type` | `--organoid` |
 |---|---|---|---|
@@ -355,9 +534,17 @@ Details: [`docs/organoid_analysis.md`](docs/organoid_analysis.md),
 | Extra metadata required | none | a cell-identity source | identity source + experimental-unit column |
 
 "Where supported" means the stage checks the design and declines, with a reason,
-rather than producing a number it cannot justify. Use these modes only when the
-biological context and metadata are genuinely there: on a homogeneous cell-line
-screen the default mode is the correct one.
+rather than producing a number it cannot justify. Use the context modes only
+when the biology and the metadata are genuinely there: on a homogeneous
+cell-line screen the default context is the correct one.
+
+**One thing the genetic-interaction stage does not do.** It estimates one
+interaction per pair for the whole dataset. It does **not** estimate
+cell-type-specific or context-specific interactions — that was deliberately
+excluded, because it is a separate scientific question with its own validation
+burden. Running `--cell-type` or `--organoid` alongside it gives you
+cell-type-specific *individual* effects and dataset-wide *interactions*, not
+interactions within each cell type.
 
 ### Real-world organoid demo
 
@@ -419,14 +606,60 @@ reference tests that pin the default behaviour are unchanged and still pass.
 
 ---
 
-## Quick start: the demo
+## Quick Start: Demos
 
-One lane of a human ESC transcription-factor screen — 416 guides, 61 targets,
-30 non-targeting controls.
+Five demonstrations, each answering a different question. Pick the row that
+matches your experiment.
+
+| # | Demonstration | Biological question | Dataset | Extra dependencies | Config | Walkthrough | Cost |
+|---|---|---|---|---|---|---|---|
+| 1 | Conventional Perturb-seq | What does each perturbation do? | human ESC TF screen, one lane (285 MB download) | `.[demo]` | `config/demo.local.yaml` (generated) | [`demo_run_pipeline.ipynb`](notebooks/demo_run_pipeline.ipynb) | 494 s, **needs a job** |
+| 2 | Cell-type-specific | Does the same perturbation act differently in different identities? | bundled CHOOSE mini, 26 MB | `.[harmony,ps]` | `config/examples/choose_cell_type.yaml` | [`demo_organoid_pipeline.ipynb`](notebooks/demo_organoid_pipeline.ipynb) | 140 s |
+| 3 | Organoid | Composition, trajectory, regulatory programs, atlas | bundled CHOOSE mini, 26 MB | `.[harmony,ps]` | `config/examples/organoid_choose.yaml` | [`demo_organoid_pipeline.ipynb`](notebooks/demo_organoid_pipeline.ipynb) | 179 s |
+| 4 | High-MOI | What does each target do when cells carry several? | Yao 2024 CRISPRi (download, ~2 GB) | none | `config/example_genetic_interactions_high_moi.yaml` | this README | 1,019 s, **needs a job** |
+| 5 | Combinatorial interactions | Is the double more than the sum of the singles? | Norman 2019 (download, ~1 GB) | none | `config/example_genetic_interactions_designed.yaml` | [`genetic_interactions_demo.ipynb`](notebooks/genetic_interactions_demo.ipynb) | interaction stage 440 s, **needs a job** |
+
+**Offline?** No demonstration is offline end to end, because installing the
+package needs a package index — and the `ps` extra is not on PyPI at all, it is
+installed from `git+https://github.com/weili-lab/PS_python.git`, so a machine
+with no outbound access cannot build the environment demos 2 and 3 need. What
+*is* true: once the environment exists, **demos 2 and 3 need no further
+network**, because the CHOOSE slice ships in the repository. Demos 1, 4 and 5
+need a download every time — Google Drive for demo 1 (via the `demo` extra's
+`gdown`), GEO for demos 4 and 5.
+
+**What we actually ran, and what we only checked.** These are different claims
+and the table above does not distinguish them, so here it is plainly:
+
+| Demo | Status | Evidence |
+|---|---|---|
+| 1 | **executed end to end** | 27,541 of 34,012 cells retained, 416 guides, 30 of 46 targets effective; 494.5 s |
+| 2 | **executed end to end** | 3,705 cells, all four cell-type tables written; 140.4 s |
+| 3 | **executed end to end** | organoid tables written, four analyses correctly refused; 179.4 s |
+| 4 | **executed end to end** | the shipped config, only its two documented paths changed; 1,019.1 s, 23,970 of 24,192 cells, every pair refused. `interaction_qc.csv` came back identical to the published validation run except the two timing rows |
+| 5 | **config-equivalent** | the shipped config is byte-identical to the executed validation config after path substitution; the run itself was job `21680391` |
+
+"Config-equivalent" means we did not re-run that exact file end to end from a
+fresh download — we verified that the file we ship is the file that was run.
+The GEO download and conversion steps in demos 4 and 5 were executed once, when
+the datasets were first prepared, not re-executed for this documentation.
+
+A demonstration that needs no data at all: the genetic-interaction notebook
+builds a synthetic combinatorial screen with known planted truth, so the
+estimate can be checked rather than admired.
+
+---
+
+### Demo 1 — Conventional Perturb-seq
+
+One lane of a human ESC transcription-factor screen — 416 guides, 30 of them
+non-targeting. The run resolves **60 targeting genes**, of which 54 are
+testable, 46 reach the perturbation-strength stage and 30 are called
+effectively perturbed.
 
 ```bash
 python demo/fetch_demo_data.py --dest demo_data --write-config config/demo.local.yaml
-perturbseq-pipeline run --config config/demo.local.yaml
+perturbseq-pipeline run -c config/demo.local.yaml
 ```
 
 Already have the data (e.g. on a mounted Drive)? Skip the download:
@@ -435,8 +668,265 @@ Already have the data (e.g. on a mounted Drive)? Skip the download:
 python demo/fetch_demo_data.py --source "/path/to/raw_counts" --dest demo_data
 ```
 
-There is also a runnable notebook that walks through the whole thing:
-**[`notebooks/demo_run_pipeline.ipynb`](notebooks/demo_run_pipeline.ipynb)**.
+**Do not run this one on a login node.** It is small by Perturb-seq standards
+and still too big for a shared head node: 34,012 cells in, 27,541 retained after
+QC. We tried it on a 4-core / 15 GB login node and the kernel killed it at the
+per-cell perturbation-score stage, where the supervised LDA densifies a
+27,541 x 3,000 matrix in every worker at once. The pipeline's own log showed
+nothing but a `resource_tracker` warning; the kill was visible only in `dmesg`.
+On an allocation of 16 cores and 200 GB the same stage took 56 seconds and the
+whole run **494.5 s**. The job that ran this demo and the high-MOI one back to
+back peaked at **11.0 GiB** (SLURM `MaxRSS`), so 32 GB is comfortable and 64 GB
+leaves room. Budget from that, and see [`docs/slurm.md`](docs/slurm.md) for the
+wrapper:
+
+```bash
+#!/bin/bash
+#SBATCH --job-name=perturbseq_demo
+#SBATCH --cpus-per-task=16
+#SBATCH --mem=64G
+#SBATCH --time=01:00:00
+#SBATCH --output=slurm/%x_%j.out
+
+source /path/to/conda/etc/profile.d/conda.sh
+conda activate perturbseq-pipeline
+export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK} MPLBACKEND=Agg
+
+perturbseq-pipeline run -c config/demo.local.yaml
+```
+
+The download step is network-bound and harmless on a login node; it is the
+`run` that needs the allocation. Demos 2 and 3 are small enough to run
+interactively (3,705 cells, under three minutes each); demos 4 and 5 need a job
+for the same reason demo 1 does.
+
+**What to look at.** `report.html` first — it is the whole run in order. Then
+`tables/guide_qc.csv` for how many cells got a confident assignment,
+`tables/effect_matrix.csv` for per-target effects, and
+`tables/perturbation_full.csv` for the per-target summary. On this lane the run
+calls 30 of 46 testable targets effectively perturbed. Walkthrough with
+commentary: [`notebooks/demo_run_pipeline.ipynb`](notebooks/demo_run_pipeline.ipynb).
+
+### Demo 2 — Cell-type-specific Perturb-seq
+
+Uses the bundled CHOOSE slice; no download.
+
+```bash
+pip install -e ".[harmony,ps]"
+perturbseq-pipeline run -c config/examples/choose_cell_type.yaml --cell-type
+```
+
+**Supplying identities.** Point `cell_type.obs_key` at a column of the input
+`.h5ad` holding the annotation; the CHOOSE slice carries the authors' own.
+There is no clustering-based fallback that invents identities.
+
+**What it does.** Every perturbation is re-tested *within* each identity, and
+the context-specificity of each target is scored across identities, so a target
+that matters only in one cell type is separated from one that acts everywhere.
+
+**What to look at.** `tables/cell_type_differential.csv` (per-identity
+differential expression), `tables/cell_type_context_specificity.csv` (how
+context-specific each target is), `tables/cell_type_summary.csv` and
+`tables/cell_type_coverage.csv` (which contrasts were testable at all) and
+`tables/cell_type_skipped.csv` (every target × identity that was *not* tested,
+with the reason — on this slice, mostly "fewer than 30 perturbed cells"), plus
+the cell-type figures in the report.
+
+**What needs replicates.** Replicate-aware pseudobulk and differential abundance
+need an experimental-unit column. Without one, cell-level p-values are reported
+as exploratory — cells in an identity are not independent replicates — and
+replicate-level contrasts are declined with a reason rather than returned as
+negative results.
+
+### Demo 3 — Organoid Perturb-seq
+
+Same bundled data, the superset mode.
+
+```bash
+perturbseq-pipeline run -c config/examples/organoid_choose.yaml --organoid
+```
+
+`--organoid` **includes** `--cell-type`, and adds: composition versus
+transcriptional response, developmental trajectories, cell-type-specific
+regulatory programs, and the integrated phenotype atlas.
+
+Expect refusals, and read them — they are written to
+`tables/organoid_feasibility.csv`, one row per analysis with a verdict and a
+reason. CHOOSE pooled 3–7 organoids before dissociation and deposited no clone
+barcodes, so on this dataset `organoid_heterogeneity`, `clonal_analysis`,
+`lineage_tracing` and `non_cell_autonomous` all come back `NOT SUPPORTED` with
+the missing requirement named, while `differential_abundance` is
+`SUPPORTED WITH CAVEATS` on 11 units. The stage says which rather than
+producing a number for all five. Provenance, checksum and the full limitations
+are in [Real-world organoid demo](#real-world-organoid-demo) above, including
+that this is a CRISPR **knockout** screen, so reduced target mRNA is not
+evidence the knockout worked.
+
+Walkthrough: [`notebooks/demo_organoid_pipeline.ipynb`](notebooks/demo_organoid_pipeline.ipynb).
+
+### Demo 4 — High-MOI Perturb-seq
+
+Cells carrying several perturbations at once. This demonstrates machinery that
+already existed before the genetic-interaction stage: membership assignment and
+the joint regression that deconvolves individual effects.
+
+```bash
+# ~2 GB from GEO into ./gi_ws (nothing is written inside the repository)
+bash scripts/public_datasets/download_datasets.sh yao ./gi_ws
+python scripts/public_datasets/convert_yao2024.py \
+    --raw ./gi_ws/raw/yao2024 --outdir ./gi_ws/processed --manifest-dir ./gi_ws/manifests
+
+# edit the two paths at the top of the config, then:
+perturbseq-pipeline run -c config/example_genetic_interactions_high_moi.yaml
+```
+
+**Why `precomputed_membership`.** Yao deposited per-cell perturbation calls, not
+guide UMI counts. The adapter carries those published calls into the membership
+contract unchanged and leaves the UMI columns as `NaN` — no guide count is
+invented to satisfy a format. Where you *do* have guide UMIs, use
+`assignment_mode: high_moi`, which calls guides per cell and builds the same
+matrices itself.
+
+**What the regression does.** `obsm['perturbation_membership']` (cells × targets)
+and `obsm['guide_membership']` feed one joint model per gene, so a cell carrying
+four targets contributes to all four estimates, each adjusted for the others
+present, for guide burden, for depth and for lane. Without it, a multi-target
+cell would have to be assigned to one target and the rest discarded.
+
+**Outputs.** `tables/regression_effect_matrix.csv` (targets × genes from the
+joint membership model), `tables/regression_summary.csv` and
+`tables/regression_de.csv`, `tables/regression_design.csv`, and
+`tables/interaction_coverage.csv` for the feasibility verdict on every pair.
+
+**One knob worth knowing: `regression.genes`.** The shipped config sets
+`modules`, which fits the joint model over the gene set the modules stage
+selected — a few hundred to a couple of thousand genes, chosen *from this
+dataset*, so the regression effect matrix lines up with the modules effect
+matrix and the run stays cheap. `all` fits every gene in the matrix instead:
+slower and much larger, but the gene set no longer depends on the data, which
+is what you need when two samples must be compared on the *same* genes. Our
+published conventional-versus-guide-pooled benchmark used `all` for exactly
+that reason — the two Yao samples would otherwise have been compared on
+different selections (58 genes in common). `hvg` is the third option.
+
+`all` is not simply the better choice. On this dataset the regression stage's
+own permutation check reports an empirical FDR of **0.951** (guide-pooled) and
+**0.807** (conventional) across the whole transcriptome. On the narrower
+`modules` selection the same check reports **0.114** on the guide-pooled sample
+in the run of this demo, and **0.003** on the conventional sample in the
+validation run. Fitting every gene buys comparability and costs reliability:
+treat a transcriptome-wide call set from `all` as a ranking, not as a list of
+discoveries.
+
+Read the `modules` figures loosely. They are permutation estimates from ten
+permutations, so they carry real Monte Carlo error, and the `modules` gene set
+is itself chosen from the data, so it moves between runs: an earlier
+guide-pooled run reported 0.205 where this one reports 0.114. The gap between
+`modules` and `all` is an order of magnitude and is the part worth acting on;
+the second digit of either number is not.
+
+**That is a property of the membership regression, not of the interaction
+stage.** The two are separate stages with separate nulls, separate resampling
+schemes and separate multiple-testing families. The regression stage predates
+this work; its permutation-based empirical FDR on a transcriptome-wide gene set
+is a pre-existing calibration limitation of that stage, reported here because
+you will meet it in this demo. The interaction stage's calibration is a
+different question, answered on synthetic ground truth and reported in
+[`GENETIC_INTERACTION_FINAL_REPORT.md`](GENETIC_INTERACTION_FINAL_REPORT.md)
+§5.1: type I error 0.029–0.050 against a nominal 0.05, empirical FDR
+0.000–0.052 at BH 0.05, CI coverage 0.947–0.960 against a nominal 0.95.
+Neither number says anything about the other. The
+setting governs the **regression** stage only: the interaction stage has its
+own `genetic_interactions.genes`, which is `modules` either way, so changing it
+does not move an interaction estimate.
+(The `high_moi_*` guide-calling diagnostics appear only when guides are called
+from UMI counts; this demo starts from published per-cell calls, so there is
+nothing to diagnose and the tables are correctly absent.)
+
+**What it shows, and what it does not.** The individual-effect machinery
+behaves as it should: of 533 targets whose own gene is measured, **95.1 %** have
+a negative own-gene log2 fold change in the guide-pooled high-MOI sample,
+against **95.9 %** in the conventional low-MOI sample of the same study. Read
+that as the direction being right, not as 95 % of knockdowns being
+*significant* — only 31.7 % (high-MOI) and 38.1 % (conventional) are called
+down at BH 0.05. The numbers come from the separate
+conventional-versus-guide-pooled benchmark in
+[`GENETIC_INTERACTION_FINAL_REPORT.md`](GENETIC_INTERACTION_FINAL_REPORT.md)
+§5.4, not from this one command. The interaction stage, enabled in the
+same config, **refuses every pair** — of
+59,839 co-occurring target pairs the most frequent appears in 8 cells, far below
+the coverage a four-group contrast needs, and all 200 assessed candidates come
+back `INSUFFICIENT_COVERAGE` with zero fitted. **That is the point of the
+demo**: this screen supports individual effects and does not support pairwise
+interactions, and the stage says which. Do not read it as interaction
+validation.
+
+Membership-based PS score, lochNESS and distance are computed over membership
+states rather than clean single-target groups; with several targets per cell
+those summaries mix perturbations and should be read with that in mind.
+
+### Demo 5 — Combinatorial genetic interaction analysis
+
+A designed library where A, B and A+B are deliberate conditions.
+
+```bash
+# ~1 GB from GEO
+bash scripts/public_datasets/download_datasets.sh norman ./gi_ws
+python scripts/public_datasets/convert_norman2019.py \
+    --raw ./gi_ws/raw/norman2019 --out ./gi_ws/processed/norman2019.h5ad \
+    --manifest ./gi_ws/manifests/norman2019_provenance.json
+
+# edit the two paths at the top of the config, then:
+perturbseq-pipeline run -c config/example_genetic_interactions_designed.yaml
+```
+
+The config already contains what turns the stage on:
+
+```yaml
+genetic_interactions:
+  enabled: true
+  method: designed
+```
+
+**The four groups.** Reference (non-targeting only), A only, B only, A+B. The
+additive prediction for each gene is `Y(A) + Y(B) − Y(reference)`; the
+interaction is how far the observed A+B sits from it. On the default `lognorm`
+scale "additive" means multiplicative in fold change; set
+`response_scale: normalized` to test additivity of differences instead. They are
+different hypotheses and every output row records which was used.
+
+**What you get.** 131 pairs fitted, 1,248 genes, 163,488 hypotheses, 19,912
+calls at BH 0.05 — and all 131 come back `EXPLORATORY_ONLY`, not `TESTABLE`,
+because this deposit carries no biological-replicate column, so every p-value
+here is within-screen evidence rather than replicate-level inference. The stage
+labels that rather than letting the reader assume otherwise. Statistical confidence comes from a restricted wild bootstrap
+that holds both individual effects and nulls only the interaction — not a
+label shuffle, which would remove the main effects too and make any strong pair
+look interacting.
+
+| Look at | For |
+|---|---|
+| `tables/interaction_effect_matrix.csv` | pairs × genes departures; the report's heatmap renders this |
+| `tables/interaction_significance.csv` | effect, robust SE, CI, p, FDR per (pair, gene) |
+| `tables/interaction_summary.csv` | per pair: calls, omnibus p, `gc_lambda`, minimum detectable effect, pattern |
+| `tables/interaction_coverage.csv` | why a pair was or was not fitted |
+| report → *Genetic interactions* | the heatmap, the expected-versus-observed panels, the coverage figure |
+
+The expected-versus-observed figure shows pairs with calls beside pairs with
+none, so additivity is visible as a result rather than inferred from an absence.
+
+**Read this before quoting a number.** Every Norman pair is
+`CONSTRUCT_LEVEL`: the double appears as exactly one construct in one gene
+order, so what is estimated is **non-additivity of that construct**, not a
+construct-independent property of the gene pair. For the same analysis on an
+independent screen of a different modality — and for what cross-position
+replication can and cannot establish — see the Wessels 2023 results in
+[`GENETIC_INTERACTION_FINAL_REPORT.md`](GENETIC_INTERACTION_FINAL_REPORT.md) §5.3.
+
+**No data, no download:**
+[`notebooks/genetic_interactions_demo.ipynb`](notebooks/genetic_interactions_demo.ipynb)
+plants known interactions in a synthetic screen, recovers them, and shows two
+pairs being refused.
 
 ---
 
@@ -457,6 +947,10 @@ perturbseq-pipeline init-config my_run.yaml
 | `config/examples/paired_guide.yaml` | separate GEX and guide matrices, paired-guide assignment, per-lane runs |
 | `config/examples/large_hpc.yaml` | scaling, compute and storage settings for a multi-million-cell screen |
 | `config/examples/basic_qc_samples.yaml` | several 10x wells, guide FASTQ counting, QC-only checkpoint |
+| `config/examples/choose_cell_type.yaml` | the bundled CHOOSE slice, cell-type-specific analysis |
+| `config/examples/organoid_choose.yaml` | the bundled CHOOSE slice, organoid analyses |
+| `config/example_genetic_interactions_designed.yaml` | a designed combinatorial library (Norman 2019), pairwise interactions |
+| `config/example_genetic_interactions_high_moi.yaml` | a random high-MOI screen (Yao 2024), membership regression and interaction feasibility |
 
 `input.mode` is `auto` by default and follows whichever of `mtx_dirs`, `h5ad`
 or `samples` is set; `mtx` and `h5ad` force one layout.
@@ -642,10 +1136,12 @@ results/<run>/
 │   │   ├── perturbation_waterfall.png
 │   │   └── per_gene/                # EVERY target, not just those in the report
 │   ├── enrichment/  modules/  ps_score/  lochness/
-│   └── distance/  distance_space/
+│   ├── distance/  distance_space/
+│   └── genetic_interactions/        # only when the stage is enabled
 ├── tables/                          # CSVs for all report tables
 │   ├── qc_steps.csv  guide_assignment.csv  clusters.csv  perturbation.csv
 │   ├── perturbation_distance.csv  phenotype_modules.csv  perturbation_meta.csv
+│   ├── interaction_{coverage,effect_matrix,significance,summary,qc}.csv   # stage 5c
 │   ├── module_status.csv            # one row per stage: completed / skipped / disabled
 │   └── compute_profile.csv          # seconds and memory per stage
 ├── logs/  run.log + resolved_config.yaml + run_manifest.json
@@ -663,7 +1159,7 @@ results/<run>/
 | `config_path`, `resolved_config` | the config given and the fully resolved copy |
 | `random_seed` | `run.seed` |
 | `input` | every input path with existence and size, the lanes actually loaded, metadata and pair-reference files |
-| `guides.assignment_mode` | `single_guide`, `dual_guide_pair` or `high_moi` |
+| `guides.assignment_mode` | `single_guide`, `dual_guide_pair`, `high_moi` or `precomputed_membership` |
 | `enabled_modules` | the `enabled` flag of every optional stage |
 | `module_status` | per stage: `completed`, `skipped` (with the reason), or `disabled`, and seconds spent |
 | `execution_mode`, `compute` | STANDARD or LARGE; backend, workers, CPUs seen, GPU present |
@@ -924,7 +1420,14 @@ and a run from a barcode table produce identical per-cell calls.
 
 ### Knockdown mask
 
-`knockdown_filter` marks targeting cells whose own target is not knocked down.
+`knockdown_filter` marks targeting cells whose own target mRNA is not reduced.
+What that establishes depends on the modality: for CRISPRi and CRISPR knockdown
+a drop in target mRNA is the intended effect, but for CRISPR **knockout** a
+frameshifted transcript can persist, so unchanged mRNA is not evidence the edit
+failed and reduced mRNA is not proof it succeeded. Read the mask as a
+transcript-level observation, and check your modality before reading it as
+perturbation efficacy.
+
 It **removes nothing**: every analysis still runs on all cells, so section 3's
 perturbation strength stays an independent estimate. The mask and those
 estimates are written side by side for the final filtering:
@@ -1009,6 +1512,13 @@ about the statistics changes with size; the memory strategy does.
 | `compute` | `backend: auto \| cpu \| gpu`, `n_jobs`, `blas_threads_per_worker`, `<stage>_n_jobs` | target-level tests, permutations and pairwise distances run in worker pools; the worker count follows `n_jobs` and the SLURM allocation; the GPU is used only for dense linear algebra when present |
 | `storage` | `mode: auto \| in_memory \| backed`, `backed_threshold_cells` | backed `.h5ad` reading above a cell count; embeddings stay in memory |
 
+The pairwise interaction stage is linear in cells and in genes: each pair's
+design is factorised once and reused across all resamples, and genes are
+processed in `scaling.effect_gene_chunk` chunks, so no dense cells × genes
+matrix is built. Its cost grows with the number of *pairs* you ask for, which
+`genetic_interactions.max_pairs` bounds; candidate selection is
+outcome-independent, so raising that limit cannot bias which pairs are chosen.
+
 `tables/compute_profile.csv` records seconds and memory per stage, and the run
 manifest records the mode that was actually used. Job templates and resource
 guidance for a scheduler are in [`docs/slurm.md`](docs/slurm.md); real datasets
@@ -1022,6 +1532,21 @@ belong in a job, not on a login node.
 pip install -e ".[dev]"
 pytest tests/ -v
 ```
+
+**One test fails, and it is not yours to fix.**
+`tests/test_low_moi_golden.py::test_golden_file_is_current` compares the two
+legacy modes against a committed digest file. It fails on an unmodified `main`
+in any environment whose dependency versions differ from the one the golden file
+was generated in — the digests cover the `.h5ad` structure, the `obs` frame and
+the Markdown report, all of which move with `anndata` and `pandas`. Measured
+here, with Python 3.11 / anndata 0.12 / pandas 2.3: **5 digests mismatch at
+`main`** — `report_md`, `structure` and `obs` for the two modes — and **no data
+table**. Regenerating the file in a different environment would hide real
+regressions from everyone else, so it is left alone and reported.
+
+Measured on this branch, 2026-12-23, on the environment above:
+**563 passed, 1 failed in 26:05** — the one failure being exactly the golden
+test named here. That is the whole claim; "all tests pass" would not be true.
 
 The suite generates a synthetic dataset with a **known ground truth** — some
 targets are genuinely knocked down, others are not — and asserts that the
@@ -1037,12 +1562,27 @@ this branch.
 ## Repository layout
 
 ```
-src/perturbseq_pipeline/   io · qc · guides · dual_guides · cluster · perturbation · enrichment ·
-                           modules · ps_score · lochness · distance · meta · basic_qc ·
-                           compute · data_access · run_manifest · plots · report · cli
-config/                    default.yaml (all documented defaults) · demo.yaml · examples/
-demo/                      fetch_demo_data.py · sample_metadata.csv
-docs/                      methods.md · paired_guide_assignment.md · slurm.md · PIPELINE_DEVELOPMENT.md
-notebooks/                 demo_run_pipeline.ipynb · prototype/ (original analyses)
+src/perturbseq_pipeline/   io · qc · guides · guide_calling · guide_counting · guide_qc ·
+                           dual_guides · high_moi · precomputed_membership · doublets ·
+                           knockdown_filter · cluster · perturbation · regression ·
+                           genetic_interactions · enrichment · modules · gene_sets ·
+                           ps_score · lochness · distance · meta · basic_qc · compute ·
+                           data_access · provenance · run_manifest · plots · qc_plots ·
+                           report · report_markdown · pair_guide_report · cli
+  cell_type/               annotation · metadata · perturbation · pseudobulk ·
+                           context_scores · replicate_workflow · workflow · plots
+  organoid/                composition · development · trajectory · regulatory · atlas ·
+                           design · workflow · plots
+config/                    default.yaml (every documented default) · demo.yaml · examples/ ·
+                           example_genetic_interactions_{designed,high_moi}.yaml
+demo/                      fetch_demo_data.py · sample_metadata.csv · organoid/ (bundled CHOOSE slice)
+docs/                      methods.md · high_moi_assignment.md · genetic_interactions.md ·
+                           cell_type_analysis.md · organoid_analysis.md · trajectory_and_programs.md ·
+                           atlas.md · context_scores.md · replicate_analysis.md ·
+                           paired_guide_assignment.md · slurm.md · PIPELINE_DEVELOPMENT.md
+notebooks/                 demo_run_pipeline.ipynb · demo_organoid_pipeline.ipynb ·
+                           genetic_interactions_demo.ipynb · prototype/ (original analyses)
+scripts/public_datasets/   download_datasets.sh + converters for Norman 2019, Yao 2024, Wessels 2023
+scripts/validation/        synthetic grid, robustness, benchmark, figures and deck builders
 tests/                     synthetic data generators + end-to-end and unit tests
 ```
