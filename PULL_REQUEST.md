@@ -260,14 +260,22 @@ Measured on the real runs (from each run's `interaction_qc.csv`):
 
 | Run | Cells | Pairs fitted | Genes | Stage seconds | Peak RSS |
 |---|---|---|---|---|---|
-| Norman 2019 | 91,147 | 131 | 1,248 | 502.0 | 23,723.9 MB |
-| Wessels 2023 | 30,707 | 142 | 857 | 114.8 | 5,880.6 MB |
+| Norman 2019 | 91,147 | 131 | 1,248 | 440.1 | 23,743.5 MB |
+| Wessels 2023 | 30,707 | 142 | 857 | 115.6 | 5,851.2 MB |
 | Yao guide-pooled | 23,970 | 0 | 970 | 27.9 | 7,892.9 MB |
 | Yao conventional | 64,923 | 0 | 1,047 | 136.1 | 19,475.1 MB |
 
 Both columns are the `runtime_seconds` and `peak_memory_mb` rows of each run's
 `interaction_qc.csv`, measured on a shared 16-core allocation. Peak RSS is the
-whole pipeline process, not the stage alone.
+whole pipeline process, not the stage alone. Wall-clock varies between identical
+runs on a shared node (Norman: 502.0 s and 440.1 s), so treat these as orders of
+magnitude.
+
+**Reproducibility, end to end.** Re-running both designed screens from scratch
+in a separate job reproduces `interaction_coverage.csv`,
+`interaction_effect_matrix.csv`, `interaction_significance.csv` and
+`interaction_summary.csv` **byte-identically** on both datasets. Only
+`interaction_qc.csv` differs, in its two timing rows.
 
 ## 14. Known limitations
 
@@ -303,7 +311,7 @@ whole pipeline process, not the stage alone.
 
 ```bash
 # 1. data
-bash scripts/public_datasets/download_datasets.sh all
+bash scripts/public_datasets/download_datasets.sh all <ws>
 python scripts/public_datasets/convert_norman2019.py   --raw <ws>/raw/norman2019 --out <ws>/processed/norman2019.h5ad   --manifest <ws>/manifests/norman2019_provenance.json
 python scripts/public_datasets/convert_wessels2023.py  --raw <ws>/raw/wessels2023 --out <ws>/processed/wessels2023_thp1.h5ad --manifest <ws>/manifests/wessels2023_provenance.json
 python scripts/public_datasets/convert_yao2024.py      --raw <ws>/raw/yao2024 --outdir <ws>/processed --manifest-dir <ws>/manifests

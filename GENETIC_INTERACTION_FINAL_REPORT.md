@@ -234,7 +234,7 @@ FDR 0.25 → 0.036 after the fix). Details: `GENETIC_INTERACTION_INDEPENDENT_AUD
 | Calls | 19,912 significant (pair, gene) at BH 0.05 (12.2 %); all 131 pairs carry ≥ 1 call. Against the pre-correction draw the net change is −52, but **236** hypotheses change status in one direction or the other — the churn is larger than the net, as resampling Monte Carlo error implies |
 | Calibration | `gc_lambda` median 1.003, max 1.147 |
 | Precision | median minimum detectable effect 0.127 |
-| Cost | stage 5c: 502.0 s, peak 23,723.9 MB (`interaction_qc.csv`); whole pipeline 1,233 s on a shared 16-core allocation |
+| Cost | stage 5c: 440.1 s, peak 23,743.5 MB (`interaction_qc.csv`); whole pipeline 1,233 s on a shared 16-core allocation |
 
 **N1 pass.** The converter reproduces the published groups exactly.
 **N2 pass.** No complete design was thrown away by the refusal framework.
@@ -292,7 +292,7 @@ Analysed once, at commit `7eccc7c`, with no setting tuned on it.
 | Calibration | `gc_lambda` median 1.000, max 1.034. Pseudo-pair rejection rates are **not** a false-positive rate — see the N3 note in §5.2; the same slot confound applies, and the double-non-targeting combinations carry only 7–28 cells, far below the coverage a pair needs |
 | **Scope** | 126 `CONSTRUCT_REPLICATED`, 16 `CONSTRUCT_LEVEL`. **All 126 are position swaps of the same array** — cross-position concordance, *not* independent guide-sequence replication |
 | Precision | median minimum detectable effect 0.277 |
-| Cost | stage 5c: 114.8 s, peak 5,880.6 MB (`interaction_qc.csv`); whole pipeline 383 s |
+| Cost | stage 5c: 115.6 s, peak 5,851.2 MB (`interaction_qc.csv`); whole pipeline 383 s |
 
 **W1 pass.** It ran end to end on a different modality and cell type without a
 code change.
@@ -393,15 +393,17 @@ Real runs, from each `interaction_qc.csv`:
 
 | Run | Cells | Pairs fitted | Genes | Hypotheses | Seconds | Peak RSS |
 |---|---|---|---|---|---|---|
-| Norman 2019 | 91,147 | 131 | 1,248 | 163,488 | 502.0 | 23,723.9 MB |
-| Wessels 2023 | 30,707 | 142 | 857 | 121,694 | 114.8 | 5,880.6 MB |
+| Norman 2019 | 91,147 | 131 | 1,248 | 163,488 | 440.1 | 23,743.5 MB |
+| Wessels 2023 | 30,707 | 142 | 857 | 121,694 | 115.6 | 5,851.2 MB |
 | Yao guide-pooled | 23,970 | 0 | — | 0 | 27.9 | 7,892.9 MB |
 | Yao conventional | 64,923 | 0 | — | 0 | 136.1 | 19,475.1 MB |
 
 `runtime_seconds` and `peak_memory_mb` are read from each run's
 `interaction_qc.csv`. Peak RSS is the whole pipeline process, not the stage
 alone, which is why it barely moves between a run that fits 131 pairs and one
-that fits none.
+that fits none. Wall-clock is not stable on a shared allocation: two runs of the
+identical Norman job took 502.0 s and 440.1 s. Read these as the order of
+magnitude, not as a benchmark.
 
 ## 6. Scientific findings
 
@@ -536,6 +538,16 @@ estimator-unchanged claim can be checked by diffing those two tags. The review
 package for `2b6e2ed` — rationale, full diff, the re-runnable proof that every
 estimator function is byte-identical, and the real-data run comparison — is in
 `GeneticInteractionReview/correction_review_package/`.
+
+**End-to-end reproducibility, measured.** After the correction both designed
+screens were run again from scratch, in a separate SLURM job on a separate day's
+process. `interaction_coverage.csv`, `interaction_effect_matrix.csv`,
+`interaction_significance.csv` and `interaction_summary.csv` came back
+**byte-identical** on both datasets — 4 of 4 scientific tables, SHA-256 equal.
+The only file that differs is `interaction_qc.csv`, in exactly three rows:
+`runtime_seconds`, `peak_memory_mb`, and the negative-control note whose wording
+was corrected in the meantime. That is the property P1-6 was about, demonstrated
+at the level of a whole pipeline run rather than a unit test.
 
 `dc77449` closes P1-6. Of 36 top-level definitions in the module, 35 are
 byte-identical to `cf4edaf`; `_pair_seed` is new and `_fit_pair` differs only in
