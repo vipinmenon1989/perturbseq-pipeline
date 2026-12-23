@@ -408,6 +408,10 @@ def top_two_guides(
 
 def assign_guides(expr: ad.AnnData, guides: Optional[ad.AnnData], cfg: Config) -> ad.AnnData:
     """Write guide/target assignments into ``expr.obs``."""
+    if cfg.guides.assignment_mode == "precomputed_membership":
+        from .precomputed_membership import assign_precomputed
+
+        return assign_precomputed(expr, guides, cfg)
     if guides is None:
         if cfg.guides.assignment_mode in ("dual_guide_pair", "pair", "high_moi"):
             raise ValueError(

@@ -46,6 +46,7 @@ STAGES: List[tuple] = [
     ("clustering", "Normalization, embedding, clustering"),
     ("perturbation", "Perturbation strength"),
     ("regression", "Membership regression (high-MOI)"),
+    ("genetic_interactions", "Pairwise genetic interactions"),
     ("enrichment", "Cluster enrichment"),
     ("modules", "Co-functional modules and gene programs"),
     ("ps_score", "Per-cell perturbation scores (PS)"),
@@ -68,6 +69,7 @@ _LABELS = dict(STAGES)
 #: Config sections with an ``enabled`` switch, i.e. the optional modules.
 OPTIONAL_MODULES = (
     "regression",
+    "genetic_interactions",
     "enrichment",
     "modules",
     "ps_score",
@@ -108,6 +110,11 @@ class ModuleStatusTracker:
             "seconds": seconds,
         }
         self.flush()
+
+    def status(self, key: str) -> Optional[str]:
+        """Recorded status of a stage, or ``None`` when it has not been marked."""
+        row = self._rows.get(key)
+        return None if row is None else str(row["status"])
 
     def flush(self) -> None:
         if self.path is None:

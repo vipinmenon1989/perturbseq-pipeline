@@ -93,8 +93,14 @@ TABLE_RANK_PROFILE = "high_moi_rank_umi_profile"
 TABLE_CELLS_PER_TARGET = "high_moi_cells_per_target"
 
 
+#: Assignment modes that write the membership contract this module defines.
+#: ``precomputed_membership`` fills exactly the same ``obsm``/``uns``/``obs``
+#: keys from a published call, so every membership-aware stage works unchanged.
+MEMBERSHIP_MODES = (MODE_HIGH_MOI, "precomputed_membership")
+
+
 def is_high_moi_mode(cfg: Config) -> bool:
-    return cfg.guides.assignment_mode == MODE_HIGH_MOI
+    return cfg.guides.assignment_mode in MEMBERSHIP_MODES
 
 
 # Membership calling

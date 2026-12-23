@@ -1,0 +1,87 @@
+# Pairwise genetic interactions — designed combinatorial screen
+# ==============================================================
+# Reference configuration, written against Norman et al. 2019 (GSE133344,
+# doi:10.1126/science.aax4438): a CRISPRa screen in K562 with 105 single-gene
+# conditions, 131 two-gene combinations and 9,702 double-non-targeting control
+# cells, so every pair has the four groups the interaction contrast needs.
+#
+# The input .h5ad is built by
+#   scripts/public_datasets/convert_norman2019.py
+# which writes the *published* per-cell construct call into the membership
+# contract. No guide UMI count is invented, so the assignment mode is
+# `precomputed_membership` rather than one of the UMI-based modes.
+
+run:
+  name: norman2019_genetic_interactions
+  outdir: /path/to/genetic_interaction_workspace/results/norman2019
+  seed: 0
+
+input:
+  mode: h5ad
+  h5ad: /path/to/genetic_interaction_workspace/processed/norman2019.h5ad
+  counts_layer: counts
+  species: human
+
+metadata:
+  require_for_multilane: false
+
+qc:
+  # The published matrix is already cell-called; keep the pipeline's QC permissive
+  # so the analysed cell set is the paper's, not a second, different filter.
+  min_genes_per_cell: 200
+  min_genes_final: 200
+  max_pct_mt: 25
+  min_cells_per_gene: 50
+
+guides:
+  assignment_mode: precomputed_membership
+  ntc_label: non-targeting
+
+cluster:
+  n_top_genes: 2000
+  n_pcs: 50
+
+perturbation:
+  primary_control: ntc
+  min_cells_per_target: 25
+
+enrichment:
+  enabled: true
+  stratify_by: lane_id
+  min_cells_per_target: 25
+
+modules:
+  enabled: true
+  min_cells_per_perturbation: 25
+  program_enrichment:
+    enabled: false
+
+genetic_interactions:
+  enabled: true
+  # The screen is a designed four-group combinatorial experiment, not a random
+  # high-MOI one; `auto` would also resolve to `designed` here (at most two
+  # targets per cell), but the design is stated rather than inferred.
+  method: designed
+  genes: modules
+  response_scale: lognorm
+  batch_key: lane_id
+  # The 8 gemgroups are 10x lanes. The study documents no independent biological
+  # replicate, so no replicate key is given and every result is reported as
+  # within-screen (EXPLORATORY_ONLY), not replicate-level, evidence.
+  replicate_key: null
+  min_cells_single: 25
+  min_cells_joint: 25
+  min_cells_reference: 50
+  max_pairs: 200
+  n_resamples: 200
+  fdr_alpha: 0.05
+  fdr_scope: global
+  negative_control_pairs: true
+  max_control_pairs: 20
+  significance_table: all
+
+report:
+  title: "Norman 2019 (GSE133344) — pairwise genetic interactions"
+
+output:
+  write_unfiltered_h5ad: false

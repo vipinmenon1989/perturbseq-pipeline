@@ -321,6 +321,21 @@ def _load_h5ad(cfg: Config) -> LoadedData:
         adata.obs[RAW_GUIDE_LABEL] = labels.to_numpy()
         _ensure_counts_layer(adata)
         return LoadedData(adata, None, "obs_label", lanes)
+    if cfg.guides.assignment_mode == "precomputed_membership":
+        # The assignment is already in the object (membership matrices, or the obs
+        # column named by guides.precomputed.obs_column). There is no guide count
+        # matrix to find and none is invented; see precomputed_membership.py.
+        mkey = cfg.guides.high_moi.membership_obsm_key
+        pcol = cfg.guides.precomputed.obs_column
+        if mkey not in adata.obsm and not (pcol and pcol in adata.obs.columns):
+            raise ValueError(
+                "guides.assignment_mode is 'precomputed_membership' but the object carries neither "
+                f"obsm[{mkey!r}] (with uns['membership_targets']) nor an obs column named by "
+                f"guides.precomputed.obs_column (got {pcol!r})"
+            )
+        logger.info("Using the pre-computed perturbation assignment already in the object")
+        _ensure_counts_layer(adata)
+        return LoadedData(adata, None, "precomputed_membership", lanes)
     col = cfg.input.guide_obs_column
     if col:
         if col not in adata.obs.columns:

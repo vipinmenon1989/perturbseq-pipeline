@@ -20,8 +20,8 @@ from typing import Iterable, List, Optional
 
 import pandas as pd
 
-from .plots import SECTION_CLUSTERING, SECTION_GUIDES, SECTION_PERTURBATION, SECTION_QC, FigureRegistry
-from .report import ReportInputs, _versions, regression_formula, regression_stratum
+from .plots import SECTION_CLUSTERING, SECTION_GI, SECTION_GUIDES, SECTION_PERTURBATION, SECTION_QC, FigureRegistry
+from .report import ReportInputs, _versions, interaction_context, regression_formula, regression_stratum
 
 logger = logging.getLogger(__name__)
 
@@ -439,6 +439,56 @@ def write_markdown_report(inputs: ReportInputs, path: Path) -> Path:
             T("regression_design"),
             "",
             T("regression_summary", 60),
+            "",
+        ]
+    gi_ctx = interaction_context(tables)
+    if gi_ctx is not None:
+        g = cfg.genetic_interactions
+        L += [
+            H("Pairwise genetic interactions"),
+            "",
+            "For a pair (A, B) and each downstream gene, the departure of the joint response from the additive "
+            "prediction built from the two individual responses: "
+            "`I = [Y(A+B) - Y(A)] - [Y(B) - Y(reference)]`, the product-term coefficient of a model that also "
+            f"carries both main effects and the covariates (`{gi_ctx.get('covariates', 'none')}`)"
+            + (
+                " and the main effects of the targets that co-occur with the pair"
+                if gi_ctx.get("design_mode") == "high_moi"
+                else ""
+            )
+            + f". Design: `{gi_ctx.get('design_mode')}`. Response scale: `{gi_ctx.get('response_scale')}` - "
+            f"{gi_ctx.get('scale_note')}.",
+            "",
+            f"Null: {gi_ctx.get('null_model')}. The p-value does **not** come from the t distribution of a "
+            "penalised fit, and the global-null membership permutation of the regression stage is not reused "
+            "(it removes the main effects, which would make a pair with strong individual effects look "
+            "interacting). The reduced model without the product term is fitted and its residuals are "
+            f"re-weighted with mean-zero multipliers within {gi_ctx.get('resampling_blocks')} over {gi_ctx.get('n_resamples')} resamples, "
+            "so every main effect is held fixed and only the interaction is nulled; the resulting null "
+            "calibrates the statistic (genomic control, `gc_lambda`).",
+            "",
+            f"Multiple testing: {gi_ctx.get('multiple_testing_family')}, BH at {g.fdr_alpha}. "
+            f"{gi_ctx.get('n_pairs_fitted')} of {gi_ctx.get('n_candidate_pairs')} candidate pairs were fitted over "
+            f"{gi_ctx.get('n_genes_evaluated')} genes; {gi_ctx.get('n_pairs_with_calls')} pair(s) carry at least "
+            "one call. Refused pairs keep their reason in `tables/interaction_coverage.csv` and are absent from "
+            "the effect matrix - never recorded as a zero interaction.",
+            "",
+            T("interaction_coverage", 60),
+            "",
+            T("interaction_summary", 60),
+            "",
+            T("interaction_qc"),
+            "",
+            _figs(reg, SECTION_GI, run_dir),
+            "",
+            "Limitations: a departure from additivity on this response scale is a statement about the fitted "
+            "null, not evidence of a physical interaction, a direct regulatory link or a causal mechanism; the "
+            "sign alone does not establish synergy, antagonism, buffering or rescue. "
+            + (
+                "No biological-replicate key was given, so all inference here is within-screen."
+                if gi_ctx.get("replicate_key") == "none"
+                else f"Replicate-level inference used `{gi_ctx.get('replicate_key')}`."
+            ),
             "",
         ]
     if "enrichment" in tables:
