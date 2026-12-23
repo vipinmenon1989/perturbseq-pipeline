@@ -14,12 +14,12 @@
 
 run:
   name: yao2024_guide_pooled_genetic_interactions
-  outdir: /local/projects-t3/lilab/vmenon/PertTF-Virtual-Challeng-Weilab/GeneticInteractionValidation/results/yao2024_guide_pooled
+  outdir: /path/to/genetic_interaction_workspace/results/yao2024_guide_pooled
   seed: 0
 
 input:
   mode: h5ad
-  h5ad: /local/projects-t3/lilab/vmenon/PertTF-Virtual-Challeng-Weilab/GeneticInteractionValidation/processed/yao2024_KD_guide_pooled.h5ad
+  h5ad: /path/to/genetic_interaction_workspace/processed/yao2024_KD_guide_pooled.h5ad
   counts_layer: counts
   species: human
 

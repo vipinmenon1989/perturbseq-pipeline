@@ -200,6 +200,11 @@ Three things make it a *statistical* stage rather than a table of numbers:
   quality threshold, and `CONSTRUCT_REPLICATED` is **not** a claim of
   independent guide-sequence replication.
 
+* **It is reproducible.** The resampling draw is a deterministic function of
+  `genetic_interactions.seed` (or `run.seed`) and the pair, derived with
+  SHA-256, so a reported p-value can be regenerated — in another process, on
+  another day. Running the pair as B+A gives the same draw as A+B.
+
 Calibration against known truth exists only on synthetic data; real-data
 false-positive calibration is unmeasured, because the public designed libraries
 contain no valid negative control for a *pair*. The two are reported separately

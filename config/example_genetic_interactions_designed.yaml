@@ -13,12 +13,12 @@
 
 run:
   name: norman2019_genetic_interactions
-  outdir: /local/projects-t3/lilab/vmenon/PertTF-Virtual-Challeng-Weilab/GeneticInteractionValidation/results/norman2019
+  outdir: /path/to/genetic_interaction_workspace/results/norman2019
   seed: 0
 
 input:
   mode: h5ad
-  h5ad: /local/projects-t3/lilab/vmenon/PertTF-Virtual-Challeng-Weilab/GeneticInteractionValidation/processed/norman2019.h5ad
+  h5ad: /path/to/genetic_interaction_workspace/processed/norman2019.h5ad
   counts_layer: counts
   species: human
 
