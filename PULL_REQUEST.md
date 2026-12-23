@@ -303,7 +303,7 @@ whole pipeline process, not the stage alone.
 
 ```bash
 # 1. data
-bash scripts/public_datasets/download_datasets.sh all
+bash scripts/public_datasets/download_datasets.sh all <ws>
 python scripts/public_datasets/convert_norman2019.py   --raw <ws>/raw/norman2019 --out <ws>/processed/norman2019.h5ad   --manifest <ws>/manifests/norman2019_provenance.json
 python scripts/public_datasets/convert_wessels2023.py  --raw <ws>/raw/wessels2023 --out <ws>/processed/wessels2023_thp1.h5ad --manifest <ws>/manifests/wessels2023_provenance.json
 python scripts/public_datasets/convert_yao2024.py      --raw <ws>/raw/yao2024 --outdir <ws>/processed --manifest-dir <ws>/manifests
