@@ -249,9 +249,12 @@ Wessels — are therefore one valid draw; the current run gives 19,912 and 477.
 
 The pseudo-pair rejection rates quoted above (0.111 on Norman, 0.067 on Wessels)
 are **not** false-positive rates, for the structural reason given in §P1-1, and
-they are no longer quoted in the current deliverables: control-pair per-gene
-p-values are not written to `interaction_significance.csv`, so those figures
-cannot be regenerated from shipped outputs.
+they are no longer quoted as calibration in the current deliverables. They do
+still ship, as `negative_control_frac_p_below_0.05` in `interaction_qc.csv`
+(current run: 0.1124 and 0.0681); the stage's own wording now states that the
+number is a descriptive diagnostic rather than a null. An earlier version of this
+addendum said the figures could not be regenerated from shipped outputs; that was
+wrong — only the per-gene control p-values are unshipped.
 
 Current numbers are in `GENETIC_INTERACTION_FINAL_REPORT.md`; the re-validation
 evidence is in

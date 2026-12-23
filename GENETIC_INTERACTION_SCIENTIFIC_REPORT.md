@@ -175,7 +175,7 @@ conflated.
 | Screen | Design | What it shows | What it cannot show |
 |---|---|---|---|
 | **Norman 2019** (GSE133344, CRISPRa, K562) | 105 singles, 131 doubles, 9,700 double-control cells | The estimator works end-to-end on a real designed library: 131/131 fitted, calibration factor median 1.003, strongest pairs are the myeloid/erythroid TF combinations the screen was built around | Gene-level attribution — one construct per pair. Also the development dataset, so it is not independent evidence |
-| **Yao 2024** (GSE221321, high-MOI) | 600 targets, mean 2.5 per cell | That **refusal works on real data**: of 55,623 co-occurring gene pairs the most frequent appears in 8 cells; all 200 candidates refused, zero numbers returned. Separately, the existing membership regression recovers individual knockdown well | Anything about interactions. Not one pair is estimable |
+| **Yao 2024** (GSE221321, high-MOI) | 600 targets, mean 2.5 per cell | That **refusal works on real data**: of 59,839 co-occurring target pairs the most frequent appears in 8 cells; all 200 candidates refused, zero numbers returned. Separately, the existing membership regression recovers individual knockdown well | Anything about interactions. Not one pair is estimable |
 | **Wessels 2023** (GSE213957, different modality and cell type) | 28 singles, 158 doubles | Independent external behaviour at frozen settings: 142/158 fitted, 16 refused for coverage, 100 pairs with calls and 42 with none, and the strongest results are within-complex | Independent guide-sequence replication; the deposited files carry capture barcodes, not spacers |
 
 The honest summary: **the method is validated; the biology is suggestive.**
@@ -194,7 +194,7 @@ the configured seed and the pair, so a reported p-value can be regenerated in
 another process on another day. (This was not true until recently; the defect and
 its fix are documented as P1-6.)
 
-Cost is linear in cells and in genes: stage 5c took 508 s on Norman's 91,147
+Cost is linear in cells and in genes: stage 5c took 502 s on Norman's 91,147
 cells × 1,248 genes × 131 pairs.
 
 ## 8. Where every number here comes from

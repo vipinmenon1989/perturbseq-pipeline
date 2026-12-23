@@ -176,7 +176,7 @@ replication. No independent guide-sequence replication is established in any of
 the three datasets; the deposited feature reference here carries capture
 barcodes, not spacers.
 
-**Yao 2024 guide-pooled** — of 55,623 co-occurring gene pairs the most frequent
+**Yao 2024 guide-pooled** — of 59,839 co-occurring target pairs the most frequent
 is seen in **8** cells; all 200 candidates are `INSUFFICIENT_COVERAGE` and zero
 pairs are fitted. The stage returns a reason, not a number. The existing
 membership regression runs unchanged on both samples and recovers on-target
@@ -258,16 +258,16 @@ reused across resamples, and gene chunks follow the existing
 `scaling.effect_gene_chunk` policy, so no dense cells × genes matrix is built.
 Measured on the real runs (from each run's `interaction_qc.csv`):
 
-| Run | Cells | Pairs fitted | Genes | Stage seconds | RSS after the stage |
+| Run | Cells | Pairs fitted | Genes | Stage seconds | Peak RSS |
 |---|---|---|---|---|---|
-| Norman 2019 | 91,147 | 131 | 1,248 | 508 | 15.9 GB |
-| Wessels 2023 | 30,707 | 142 | 857 | 120 | 3.8 GB |
-| Yao guide-pooled | 23,970 | 0 | 970 | 28 | 6.6 GB |
-| Yao conventional | 64,923 | 0 | 1,047 | 136 | 15.1 GB |
+| Norman 2019 | 91,147 | 131 | 1,248 | 502.0 | 23,723.9 MB |
+| Wessels 2023 | 30,707 | 142 | 857 | 114.8 | 5,880.6 MB |
+| Yao guide-pooled | 23,970 | 0 | 970 | 27.9 | 7,892.9 MB |
+| Yao conventional | 64,923 | 0 | 1,047 | 136.1 | 19,475.1 MB |
 
-Stage seconds are wall-clock for stage 5c alone, on a shared 16-core
-allocation; RSS is the whole pipeline process at the end of the stage, not the
-stage alone and not a peak.
+Both columns are the `runtime_seconds` and `peak_memory_mb` rows of each run's
+`interaction_qc.csv`, measured on a shared 16-core allocation. Peak RSS is the
+whole pipeline process, not the stage alone.
 
 ## 14. Known limitations
 

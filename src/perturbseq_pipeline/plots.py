@@ -2948,9 +2948,11 @@ def _gi_calibration(result, reg: FigureRegistry, cfg: Config) -> None:
         "gi_calibration",
         SECTION_GI,
         "Negative-control calibration",
-        "Negative-control pairs are a real target paired with a non-targeting guide: a genuine main effect "
-        "and, by construction, no interaction. Their curve should follow the diagonal. They have their own "
-        "BH family and never enter the reported pairs.",
+        "Negative-control pairs are a real target paired with a non-targeting guide. They have their own "
+        "BH family and never enter the reported pairs. This curve is DESCRIPTIVE, not a calibration check: "
+        "in a designed two-position library the control guide in slot 2 means 'no second gene', so the "
+        "target-only arm carries the target plus another gene and the contrast is a real biological "
+        "difference. Departure from the diagonal is not evidence of miscalibration.",
     )
 
 

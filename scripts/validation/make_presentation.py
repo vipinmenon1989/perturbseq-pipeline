@@ -411,8 +411,9 @@ def build_slides(fig: Path, ws: Path) -> List[Slide]:
             "configured seed and the two target names sorted, and ten tests run the stage in separate "
             "interpreters - including under four PYTHONHASHSEED settings - and require bit-identical "
             "tables. Because the fix moves every p-value it was followed by a full validation re-run, not "
-            "slipped in: every deterministic quantity came back identical to the last digit, and every "
-            "resampling-derived one moved by less than one Monte Carlo standard error.\n\n"
+            "slipped in: every real-data effect, standard error and interval came back bit-identical over "
+            "285,182 hypotheses, and every resampling-derived quantity moved by less than one Monte "
+            "Carlo standard error.\n\n"
             "The open P1 items are in the audit document and I would rather discuss them than bury them."
         ),
     ))

@@ -93,7 +93,7 @@ controlled scaling sweep on synthetic data.
 | Dataset | Four-group structure | Decision |
 |---|---|---|
 | Norman 2019, GSE133344 | 105 singles, 131 doubles (all with both singles), 9,702 double-control cells, 46–1,005 cells per double, 8 lanes, no documented biological replicate | **Primary development and biological validation.** |
-| Yao 2024 guide-pooled, GSM6858450 | 600 targets, 24,192 cells, mean 2.5 targets/cell; 55,623 distinct co-occurring **gene** pairs, the most frequent seen in 8 cells, **none** with 10 or more | **Individual-effect benchmark and a coverage/refusal case study.** Pairwise interaction estimation is not expected to be supportable; the stage must say so per pair rather than return numbers. |
+| Yao 2024 guide-pooled, GSM6858450 | 600 targets, 24,192 cells, mean 2.5 targets/cell; 59,839 co-occurring target pairs in the analysed cells (60,100 gene pairs in the unfiltered object), the most frequent seen in 8 cells, **none** with 10 or more | **Individual-effect benchmark and a coverage/refusal case study.** Pairwise interaction estimation is not expected to be supportable; the stage must say so per pair rather than return numbers. |
 | Yao 2024 conventional, GSM6858449 | low-MOI, 66,283 cells | **Reference for individual effects only.** It is not a ground truth for interactions. |
 | Wessels 2023 THP-1, GSE213957 | 31 single-gene conditions, 161 two-gene combinations (all with both singles), 29–773 cells per double, 424 double-non-targeting control cells, 4 lanes | **Frozen independent external validation** (different modality and cell type). |
 

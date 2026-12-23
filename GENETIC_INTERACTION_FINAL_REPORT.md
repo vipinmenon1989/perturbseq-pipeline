@@ -231,20 +231,19 @@ FDR 0.25 → 0.036 after the fix). Details: `GENETIC_INTERACTION_INDEPENDENT_AUD
 | Feasibility | 131/131 fitted, all `EXPLORATORY_ONLY` (the gemgroups are lanes, not replicates) |
 | **Scope** | **131/131 `CONSTRUCT_LEVEL`** — every double appears as exactly one construct, in one gene order |
 | Genes | 1,248 → 163,488 hypotheses |
-| Calls | 19,912 significant (pair, gene) at BH 0.05 (12.2 %); all 131 pairs carry ≥ 1 call |
+| Calls | 19,912 significant (pair, gene) at BH 0.05 (12.2 %); all 131 pairs carry ≥ 1 call. Against the pre-correction draw the net change is −52, but **236** hypotheses change status in one direction or the other — the churn is larger than the net, as resampling Monte Carlo error implies |
 | Calibration | `gc_lambda` median 1.003, max 1.147 |
 | Precision | median minimum detectable effect 0.127 |
-| Cost | stage 5c: 508 s, 15.9 GB RSS at the end of the stage (whole pipeline 1,233 s on a shared 16-core allocation) |
+| Cost | stage 5c: 502.0 s, peak 23,723.9 MB (`interaction_qc.csv`); whole pipeline 1,233 s on a shared 16-core allocation |
 
 **N1 pass.** The converter reproduces the published groups exactly.
 **N2 pass.** No complete design was thrown away by the refusal framework.
 **N3 not evaluable — the criterion cannot be answered on this dataset.** The
 protocol asked for an empirical false-positive rate from the negative-control
-pseudo-pairs. An earlier run reported a pseudo-pair rate of `frac p < 0.05 =
-0.111`, but **no such rate is a false-positive rate, in either direction**, and
-the figure is no longer quoted: control-pair per-gene p-values are summarised but
-not written to `interaction_significance.csv`, so the number cannot be
-regenerated from the shipped outputs.
+pseudo-pairs. The current run gives `negative_control_frac_p_below_0.05 = 0.1124`
+in `interaction_qc.csv`, but **no such rate is a false-positive rate, in either
+direction**, so it is not quoted as calibration anywhere in this report. It is a
+descriptive diagnostic, and the stage's own wording now says so.
 In a two-position library, carrying the NTC guide at position 2 *is* the event
 "no second gene there", so for a pseudo-pair `(X, NTC@p2)` the "X only" arm is
 made of cells carrying X **and some other gene**, whose real effects enter the
@@ -268,7 +267,7 @@ sign concordance 0.9999 on the called genes.
 scales, Pearson r is only 0.28 — the units differ — but Spearman is 0.90 and
 sign agreement is 0.924 overall and **0.998 on the called genes**. Direction
 survives the scale; magnitude does not, and the report says so.
-**N6 pass.** Split-half across gemgroups: median per-pair r = 0.891 on called
+**N6 pass.** Split-half across gemgroups: median per-pair r = 0.889 on called
 genes with sign concordance 1.000, and 99.2 % of pairs exceed r = 0.5. Pooled
 over every (pair, gene) the figure is 0.588, because most cells carry no signal
 and two noise vectors do not correlate; both numbers are reported.
@@ -293,7 +292,7 @@ Analysed once, at commit `7eccc7c`, with no setting tuned on it.
 | Calibration | `gc_lambda` median 1.000, max 1.034. Pseudo-pair rejection rates are **not** a false-positive rate — see the N3 note in §5.2; the same slot confound applies, and the double-non-targeting combinations carry only 7–28 cells, far below the coverage a pair needs |
 | **Scope** | 126 `CONSTRUCT_REPLICATED`, 16 `CONSTRUCT_LEVEL`. **All 126 are position swaps of the same array** — cross-position concordance, *not* independent guide-sequence replication |
 | Precision | median minimum detectable effect 0.277 |
-| Cost | stage 5c: 120 s, 3.8 GB RSS at the end of the stage (whole pipeline 383 s) |
+| Cost | stage 5c: 114.8 s, peak 5,880.6 MB (`interaction_qc.csv`); whole pipeline 383 s |
 
 **W1 pass.** It ran end to end on a different modality and cell type without a
 code change.
@@ -319,7 +318,7 @@ the method had never seen. It is **not** a mechanistic claim about any pair.
 
 Robustness: model vs raw contrast r = 0.966 (0.997 on called genes); scale sign
 agreement 0.910 overall and **1.000** on called genes; split-half median
-per-pair r = 0.937 on called genes, 0.212 pooled over all (pair, gene), with
+per-pair r = 0.955 on called genes, 0.212 pooled over all (pair, gene), with
 only 38 % of pairs above r = 0.5 — weaker than Norman, consistent with smaller
 effects and fewer cells. A labelled sensitivity run treating the 8 HTO hashtags
 as replicates gives replicate-level inference for 46 of 142 pairs and 59 pairs
@@ -368,7 +367,7 @@ of the new one.
 
 | | Guide-pooled high-MOI | Conventional low-MOI |
 |---|---|---|
-| Distinct co-occurring **gene** pairs | 55,623 | 8,306 |
+| Target pairs co-observed ≥ 1 time (run log) | 59,839 | 7,484 |
 | Most co-observed pair | **8 cells** | 11 cells |
 | Candidates assessed (most co-observed 200) | 200 | 200 |
 | Feasibility | **200/200 `INSUFFICIENT_COVERAGE`** | **200/200 `INSUFFICIENT_COVERAGE`** |
@@ -394,12 +393,15 @@ Real runs, from each `interaction_qc.csv`:
 
 | Run | Cells | Pairs fitted | Genes | Hypotheses | Seconds | Peak RSS |
 |---|---|---|---|---|---|---|
-| Norman 2019 | 91,147 | 131 | 1,248 | 163,488 | 456 | 23.7 GB |
-| Wessels 2023 | 30,707 | 142 | 857 | 121,694 | 116 | 5.8 GB |
-| Yao guide-pooled | 23,970 | 0 | — | 0 | 38 | 7.9 GB |
-| Yao conventional | 64,923 | 0 | — | 0 | 124 | 19.4 GB |
+| Norman 2019 | 91,147 | 131 | 1,248 | 163,488 | 502.0 | 23,723.9 MB |
+| Wessels 2023 | 30,707 | 142 | 857 | 121,694 | 114.8 | 5,880.6 MB |
+| Yao guide-pooled | 23,970 | 0 | — | 0 | 27.9 | 7,892.9 MB |
+| Yao conventional | 64,923 | 0 | — | 0 | 136.1 | 19,475.1 MB |
 
-Peak RSS is the whole pipeline process, not the stage alone.
+`runtime_seconds` and `peak_memory_mb` are read from each run's
+`interaction_qc.csv`. Peak RSS is the whole pipeline process, not the stage
+alone, which is why it barely moves between a run that fits 131 pairs and one
+that fits none.
 
 ## 6. Scientific findings
 
@@ -408,7 +410,7 @@ Peak RSS is the whole pipeline process, not the stage alone.
    `dual_target_ambiguous`, removing it from every statistic. Norman's 131
    combinations are exactly this case.
 2. **Coverage, not method, is the binding constraint in high-MOI screens.** In
-   the guide-pooled CRISPRi screen 55,623 gene pairs co-occur and the most
+   the guide-pooled CRISPRi screen 59,839 target pairs co-occur and the most
    frequent is seen in 8 cells. A method that returns a number for those pairs
    is reporting noise.
 3. **The choice of null matters more than the choice of estimator.** The
@@ -457,9 +459,9 @@ Peak RSS is the whole pipeline process, not the stage alone.
 | **P1-2** | Two of three validation datasets have no biological replicates, so their results are within-screen only. The label is on every row; nothing forces a reader to look at it. |
 | **P1-3** | Cells are treated as independent. Real cell-state structure could make standard errors optimistic in a way neither the synthetic study nor the resampling null would reveal. |
 | **P1-4** | The high-MOI *interaction* path has no real-data validation, because no real dataset had the coverage. It is validated on synthetic data only. |
-| **P1-6** | **CLOSED in `dc77449`.** `_fit_pair` seeded the per-pair wild-bootstrap RNG from `abs(hash((a, b, seed)))`; Python randomises `hash()` of strings per process, so `run.seed` did **not** control the resampling. Point estimates, standard errors and intervals were unaffected and bit-identical; p-values, FDRs, `significant`, `gc_lambda`, `pair_pvalue_resample` and the `pattern` / `interpretation` labels were not — two runs of the **same** commit on Wessels gave 475 and 469 calls with **12 flipping**. Found by independent review *after* the freeze. Seeds now come from `compute.derive_seed` (SHA-256), keyed on the configured seed and the two target names sorted. The whole validation was re-run afterwards: every deterministic quantity identical to the last digit, every resampling-derived one inside one Monte Carlo standard error. |
-| **P1-7** | **The pair-level omnibus is decided by the draw, not the data, when the design has very few resampling blocks.** In the `biological_replicates` scenario there are 4 blocks, the attainable p-values are quantised (10/201, 11/201, 15/201), and the statistic sat on the 0.05 boundary: the seed correction moved all 12 datasets from 0.0498 to 0.0746, so the fraction of pairs with pair-level p ≤ 0.05 went 0.75 → 0.00 while per-gene power stayed at 1.000. The stage already annotates `pair_test_note` when blocks < 10. Read the per-gene results, not the omnibus, on such designs. |
-| **P2-0** | **The negative-control diagnostic is computed and then discarded.** `run_genetic_interactions` builds a `control_significance` frame with its own BH family (`genetic_interactions.py:1654–1675`), but `cli.py` writes only the five documented tables, so it never reaches disk. A user who sets `negative_control_pairs: true` sees the control pairs in `interaction_coverage.csv` and can never see their p-values. This is why the pseudo-pair rates quoted in earlier drafts cannot be regenerated. The fix is one `_write_table` call plus a test and a doc line; it is deliberately **not** made here, because it adds a sixth output file and this phase is finalisation, not development. Note that on these two libraries the diagnostic is not a valid null anyway (P1-1), so persisting it would add provenance, not calibration evidence. |
+| **P1-6** | **CLOSED in `dc77449`.** `_fit_pair` seeded the per-pair wild-bootstrap RNG from `abs(hash((a, b, seed)))`; Python randomises `hash()` of strings per process, so `run.seed` did **not** control the resampling. Point estimates, standard errors and intervals were unaffected and bit-identical; p-values, FDRs, `significant`, `gc_lambda`, `pair_pvalue_resample` and the `pattern` / `interpretation` labels were not — two runs of the **same** commit on Wessels gave 475 and 469 calls with **12 flipping**. Found by independent review *after* the freeze. Seeds now come from `compute.derive_seed` (SHA-256), keyed on the configured seed and the two target names sorted. The whole validation was re-run afterwards: deterministic quantities identical — bit-exact on every real-data effect, standard error and interval over 285,182 hypotheses, and to ~14 significant figures on a few synthetic summary statistics where threaded BLAS re-association moves the last bits — and every resampling-derived quantity inside one Monte Carlo standard error. |
+| **P1-7** | **The pair-level omnibus is decided by the draw, not the data, when the design has very few resampling blocks.** In the `biological_replicates` scenario there are 4 blocks, the attainable p-values are quantised (10/201 = 0.0498, 11/201 = 0.0547, 15/201 = 0.0746). Before the correction 9 of 12 datasets sat at 0.0498 and 3 at 0.0547 — hence the 0.75; after it all 12 sit at 0.0746, so the fraction of pairs with pair-level p ≤ 0.05 went 0.75 → 0.00 while per-gene power stayed at 1.000. **A further reason the omnibus is weak here:** `_pair_seed` takes no dataset argument and the synthetic harness fixes `run.seed = 0`, so every dataset in a scenario draws the *same* multiplier matrix. With many blocks the residuals differ enough for that not to matter; with 4 blocks it is why all 12 land on exactly 15/201, and it means the pair-level rate in this scenario rests on one realisation of the draw rather than 12. Varying the seed with the dataset index would fix the validation harness; it is not a defect of the stage. The stage already annotates `pair_test_note` when blocks < 10. Read the per-gene results, not the omnibus, on such designs. |
+| **P2-0** | **The per-gene negative-control p-values are computed and then discarded.** `run_genetic_interactions` builds a `control_significance` frame with its own BH family (`genetic_interactions.py:1654–1675`), but `cli.py` writes only the five documented tables, so the per-gene rows never reach disk. The *aggregate* rate does ship — `negative_control_frac_p_below_0.05` and friends are rows in `interaction_qc.csv` — so an earlier statement in this report that the rate "cannot be regenerated from shipped outputs" was **wrong and has been corrected**; only the per-gene detail is missing. The fix is one `_write_table` call plus a test and a doc line; it is deliberately **not** made here, because it adds a sixth output file and this phase is finalisation. On these two libraries the diagnostic is not a valid null anyway (P1-1), so persisting it would add provenance, not calibration evidence. |
 | **P2-1** | The repository's golden reference file is stale on `main` in this environment and should be regenerated by its owner, in its own environment. |
 | **P2-2** | There is no CI configuration in the repository, so nothing runs these tests automatically. |
 | Scope | Pairwise only; no interaction network, no enrichment on interaction signatures, no modified PS score — each deliberately excluded. |
@@ -476,7 +478,8 @@ Supported by the evidence:
   place truth is known**, over 18 scenarios and 12 seeds — independently
   reproduced against the shipped code at type I 0.044–0.052 and CI coverage
   0.947–0.956, and re-reproduced after the seed correction with every
-  deterministic quantity identical to the last digit;
+  deterministic quantity identical — bit-exact on the real-data estimates, to ~14
+  significant figures on a few synthetic summaries;
 * it agrees with the simplest defensible estimator on both real designed screens
   (r = 0.97–0.99) while adding a valid null, an interval and a refusal rule;
 * it refuses what it should refuse, including all 200 candidates of a real

@@ -1836,8 +1836,12 @@ def _qc_table(
             ("negative_control_calls_at_fdr", int((q_ctrl < float(gcfg.fdr_alpha)).sum())),
             (
                 "negative_control_note",
-                "pairs of a real target with a non-targeting guide: a real main effect and, by construction, "
-                "no interaction. Their BH family is separate from the reported pairs.",
+                "pairs of a real target with a non-targeting guide, in a BH family separate from the "
+                "reported pairs. The rate above is a DESCRIPTIVE DIAGNOSTIC, not a false-positive rate. "
+                "In a designed two-position library, carrying the control guide in the second slot IS the "
+                "event 'no second gene there', so the target-only arm is made of cells carrying the target "
+                "AND some other gene, whose real effects enter the contrast. Read it as a null only on a "
+                "design where it is one.",
             ),
         ]
     else:

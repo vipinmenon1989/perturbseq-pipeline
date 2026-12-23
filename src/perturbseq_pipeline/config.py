@@ -630,9 +630,12 @@ class GeneticInteractionConfig:
     significance_table: str = "all"
 
     # -- negative controls --------------------------------------------------
-    #: Pair each real target with a non-targeting guide: a real main effect and,
-    #: by construction, no interaction. Their call rate is the stage's empirical
-    #: false-positive check. Separate BH family, never mixed into the real pairs.
+    #: Pair each real target with a non-targeting guide. Separate BH family, never
+    #: mixed into the real pairs. Their call rate is a DESCRIPTIVE diagnostic, not a
+    #: false-positive rate: in a designed two-position library the control guide in
+    #: slot 2 is itself "no second gene", so the target-only arm carries the target
+    #: plus another gene and the contrast is biological. See the N3 discussion in
+    #: GENETIC_INTERACTION_FINAL_REPORT.md.
     negative_control_pairs: bool = True
     max_control_pairs: int = 20
 
