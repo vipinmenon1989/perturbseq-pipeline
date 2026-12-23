@@ -1068,7 +1068,7 @@ so a per-lane object is an exact row subset of the combined object.
 
 ### Option 2 — an existing `.h5ad`
 
-Guide information can arrive three ways; the pipeline detects them in order:
+Guide information can arrive five ways; the pipeline detects them in order:
 
 ```yaml
 input:
@@ -1082,6 +1082,11 @@ input:
   guide_obs_column: genotype
   # (d) a barcode -> guide table (the PS_python demo layout):
   guide_table: BARCODE_10x_Merged.txt
+  # (e) the study published per-cell CALLS, not guide counts. Set
+  #     guides.assignment_mode: precomputed_membership and point the adapter at
+  #     either obsm['perturbation_membership'] (already there) or an obs column:
+  #       guides.precomputed.obs_column: perturbations
+  #       guides.precomputed.delimiter: ","
 
   # Seurat exports often keep counts in X and log values in a layer:
   normalized_layer: logcounts
@@ -1117,6 +1122,48 @@ S1lane1,S1,1,ESC,TF_screen,1
 S1lane2,S1,2,ESC,TF_screen,1
 ```
 
+### What the optional modes need on top
+
+The three input layouts above are all any run needs. Each optional mode asks
+for **one more piece of information**, and declines with a reason when it is
+absent rather than inventing it.
+
+| Mode | Extra input | Where it comes from | Without it |
+|---|---|---|---|
+| cell-type (`--cell-type`) | a cell-identity label per cell | `cell_type.annotation.column` — a column of the input `.h5ad`'s `obs` | the stage is skipped. Identities are **never** inferred from clusters |
+| replicate-aware (`replicate.enabled`) | an experimental-unit label per cell | `replicate.unit_column`, with `unit_kind` naming what a unit *is* (`pool`, `organoid`, `well`, …) | cell-level p-values are reported as exploratory; replicate-level contrasts are declined |
+| organoid (`--organoid`) | the design columns | `organoid.design.pool_column`, `batch_column`, and optionally `organoid_column`, `clone_column`, `replicate_column` | each analysis that needs a missing column is marked `NOT SUPPORTED` in `tables/organoid_feasibility.csv`, with the missing requirement named |
+| high-MOI (`assignment_mode: high_moi`) | nothing extra — guide UMI counts are enough | the guide matrix you already supply | n/a |
+| published per-cell calls (`precomputed_membership`) | the calls themselves | `obsm['perturbation_membership']`, or `guides.precomputed.obs_column` + `delimiter` | the run cannot start; no guide count is fabricated |
+| genetic interactions (`genetic_interactions.enabled`) | a membership matrix and a control set | written by any assignment mode; `guides.ntc_label` names the non-targeting guides | the stage raises rather than guessing. `batch_key` and `replicate_key` are optional; without a replicate key every pair is labelled `EXPLORATORY_ONLY` |
+
+Two of these are worth saying twice. **A cell identity must be supplied, not
+derived** — clustering a perturbation screen and calling the clusters cell types
+would make the identity a function of the perturbation, which is the thing being
+tested. And **`organoid.design.organoid_column` left unset is a valid answer**:
+if organoids were pooled before dissociation, no column identifies one, and
+pointing the field at the pool column would be fabricating metadata.
+
+```yaml
+# the minimum for each, on top of a working single-guide config
+cell_type:
+  enabled: true
+  annotation: {column: my_celltype_column}
+
+replicate:
+  enabled: true
+  unit_column: my_pool_column
+  unit_kind: pool
+
+organoid:
+  enabled: true
+  design: {pool_column: my_pool_column, batch_column: my_batch_column}
+
+genetic_interactions:
+  enabled: true
+  method: designed          # or high_moi, or auto
+```
+
 ---
 
 ## Outputs
@@ -1137,10 +1184,17 @@ results/<run>/
 │   │   └── per_gene/                # EVERY target, not just those in the report
 │   ├── enrichment/  modules/  ps_score/  lochness/
 │   ├── distance/  distance_space/
+│   ├── cell_type/  context_scores/  # --cell-type
+│   ├── organoid/  development/  atlas/   # --organoid
 │   └── genetic_interactions/        # only when the stage is enabled
 ├── tables/                          # CSVs for all report tables
 │   ├── qc_steps.csv  guide_assignment.csv  clusters.csv  perturbation.csv
 │   ├── perturbation_distance.csv  phenotype_modules.csv  perturbation_meta.csv
+│   ├── cell_type_{differential,context_specificity,summary,coverage,skipped}.csv   # --cell-type
+│   ├── context_{ps_score,lochness,distance,similarity,calibration}.csv             # --cell-type
+│   ├── organoid_{composition,differential_abundance,phenotype_split,feasibility}.csv  # --organoid
+│   ├── trajectory_*.csv  regulatory_program*.csv  atlas_*.csv                      # --organoid
+│   ├── regression_{effect_matrix,summary,de,design}.csv   # high-MOI, regression.enabled
 │   ├── interaction_{coverage,effect_matrix,significance,summary,qc}.csv   # stage 5c
 │   ├── module_status.csv            # one row per stage: completed / skipped / disabled
 │   └── compute_profile.csv          # seconds and memory per stage
@@ -1235,7 +1289,12 @@ output:
 | `tables/enrichment_pseudo_targets.csv`, `enrichment_pseudo_summary.csv` | high-MOI mode: non-targeting guides tested as negative-control pseudo-targets and the empirical false-positive rate |
 | `obsm['ps_score_membership']`, `obsm['lochness_membership']` | high-MOI mode: per-(cell, carried target) PS and lochNESS scores (sparse); `obs['ps_score']` / `lochness_self` = the primary target's value |
 | `tables/regression_*.csv` | high-MOI mode with `regression.enabled`: joint membership regression (effects adjusted for co-carried targets), permutation-calibrated FDR; `modules.effect_source: regression` builds the modules from it |
-| `obs['total_guide_counts']`, `n_guides_detected` | guide depth and MOI |
+| `obs['cell_type']` | `--cell-type`: the resolved cell identity, copied from the column you named — not inferred |
+| `obs['experimental_unit']` | `replicate.enabled`: the resolved unit label, with what a unit *is* recorded in the manifest |
+| `tables/cell_type_*.csv`, `context_*.csv` | `--cell-type`: per-identity differential expression, how context-specific each target is, which contrasts were testable, and which were skipped with the reason |
+| `tables/organoid_*.csv`, `trajectory_*.csv`, `regulatory_program*.csv`, `atlas_*.csv` | `--organoid`: composition versus transcriptional response, differential abundance, developmental trajectories, cell-type-specific regulatory programs and the integrated atlas. `organoid_feasibility.csv` carries one row per analysis with a verdict and, when refused, the missing requirement |
+| `tables/interaction_*.csv` | `genetic_interactions.enabled`: coverage and feasibility for **every** candidate pair, the pairs × genes departure matrix for the fitted ones, per-(pair, gene) effect / robust SE / CI / p / FDR, a per-pair summary, and run-level diagnostics. A refused pair appears in `interaction_coverage.csv` with its reason and is **absent** from the effect matrix — never written as a zero |
+| `obs['total_guide_counts']`, `n_guides_detected` | guide depth; `n_guides_detected` is a detection count, not viral MOI |
 | `obs['leiden']`, `obsm['X_umap']` | clustering and embedding |
 | `obs['ps_score']`, `lochness_self`, `obsm['X_lda_umap']` | per-cell scores from the optional stages |
 | `obs[...]` | all sample metadata columns |
