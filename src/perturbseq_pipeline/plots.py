@@ -88,6 +88,7 @@ SECTION_LOCHNESS_PER_TARGET = "lochness/per_target"
 SECTION_MODULES = "modules"
 SECTION_DISTANCE = "distance"
 SECTION_DISTANCE_SPACE = "distance_space"
+SECTION_GI = "genetic_interactions"
 
 
 _CLASS_COLORS = {
@@ -212,6 +213,21 @@ class FigureRegistry:
 
 
 # General helpers
+
+
+def _has_finite(frame, *columns) -> bool:
+    """True when every named column exists and holds at least one finite value.
+
+    The guide-UMI panels have nothing to draw when the assignment came from a
+    published call rather than from counts (``assignment_mode:
+    precomputed_membership`` writes NaN there instead of inventing a number).
+    """
+    for col in columns:
+        if col not in frame.columns:
+            return False
+        if not np.isfinite(pd.to_numeric(frame[col], errors="coerce").to_numpy(dtype=float)).any():
+            return False
+    return True
 
 
 def _is_large_plot_dataset(expr, n_targets: Optional[int] = None, cfg: Optional[Config] = None) -> bool:
@@ -437,7 +453,7 @@ def plot_guide_qc(expr, guides, reg: FigureRegistry, cfg: Config) -> None:
         plot_obs = obs.iloc[idx]
     else:
         plot_obs = obs
-    if OBS_TOTAL in plot_obs.columns:
+    if _has_finite(plot_obs, OBS_TOTAL):
         fig, ax = plt.subplots(figsize=(5.2, 3.8))
         vals = plot_obs[OBS_TOTAL].to_numpy()
         ax.hist(np.log10(vals + 1), bins=60)
@@ -458,7 +474,7 @@ def plot_guide_qc(expr, guides, reg: FigureRegistry, cfg: Config) -> None:
                 + (f" A reproducible subset of {len(plot_obs):,} cells is shown." if large_plot else "")
             ),
         )
-    if OBS_NDETECTED in plot_obs.columns:
+    if _has_finite(plot_obs, OBS_NDETECTED):
         detected = plot_obs[OBS_NDETECTED].to_numpy()
         fig, ax = plt.subplots(figsize=(5.2, 3.8))
         top = int(min(detected.max(), 15))
@@ -475,7 +491,7 @@ def plot_guide_qc(expr, guides, reg: FigureRegistry, cfg: Config) -> None:
             "Guides per cell (MOI)",
             "Distribution of detected guide multiplicity.",
         )
-    if {OBS_TOP, OBS_SECOND} <= set(plot_obs.columns):
+    if _has_finite(plot_obs, OBS_TOP, OBS_SECOND):
         fig, ax = plt.subplots(figsize=(5.4, 4.6))
         x = plot_obs[OBS_TOP].to_numpy() + 1
         y = plot_obs[OBS_SECOND].to_numpy() + 1
@@ -2718,3 +2734,262 @@ def plot_distance_space_figures(
     if meta_table is not None and not meta_table.empty:
         if cfg.visualization.module_concordance:
             plot_module_concordance(meta_table, reg, cfg)
+
+
+# ===========================================================================
+# Pairwise genetic interactions
+# ===========================================================================
+
+#: Feasibility statuses in the order they are drawn, with a fixed colour each.
+_GI_STATUS_COLORS = {
+    "TESTABLE": "#2b6cb0",
+    "EXPLORATORY_ONLY": "#3182ce",
+    "INSUFFICIENT_COVERAGE": "#dd6b20",
+    "NOT_IDENTIFIABLE": "#c53030",
+    "CONFOUNDED": "#b7791f",
+    "NO_VALID_REFERENCE": "#805ad5",
+    "NOT_SUPPORTED": "#a0aec0",
+}
+
+
+def _gi_pair_label(row) -> str:
+    return f"{row['target_a']} + {row['target_b']}"
+
+
+def plot_genetic_interactions(result, reg: FigureRegistry, cfg: Config) -> None:
+    """Figures for the pairwise genetic interaction stage.
+
+    Every panel states the response scale and the null, because an interaction
+    is only defined relative to both.
+    """
+    if result is None:
+        return
+    scale = str(result.info.get("response_scale", "lognorm"))
+    unit = "log1p(normalised counts)" if scale == "lognorm" else "normalised counts"
+    _gi_feasibility(result, reg, cfg)
+    if result.effect_matrix.empty:
+        return
+    _gi_effect_heatmap(result, reg, cfg, unit)
+    _gi_volcano(result, reg, cfg, unit)
+    _gi_expected_vs_observed(result, reg, cfg, unit)
+    _gi_calibration(result, reg, cfg)
+    _gi_coverage(result, reg, cfg)
+
+
+def _gi_feasibility(result, reg: FigureRegistry, cfg: Config) -> None:
+    cov = result.coverage
+    if cov is None or cov.empty:
+        return
+    real = cov[~cov["is_negative_control_pair"]] if "is_negative_control_pair" in cov.columns else cov
+    counts = real["feasibility"].value_counts()
+    order = [s for s in _GI_STATUS_COLORS if s in counts.index]
+    if not order:
+        return
+    fig, ax = plt.subplots(figsize=(7.2, 0.5 * len(order) + 2.0))
+    values = [int(counts[s]) for s in order]
+    ax.barh(range(len(order)), values, color=[_GI_STATUS_COLORS[s] for s in order])
+    ax.set_yticks(range(len(order)))
+    ax.set_yticklabels([s.replace("_", " ").title() for s in order])
+    ax.invert_yaxis()
+    ax.set_xlabel("candidate pairs")
+    ax.set_title("Pair feasibility before any effect is estimated")
+    for i, v in enumerate(values):
+        ax.text(v, i, f" {v}", va="center", fontsize=9)
+    sns.despine(ax=ax)
+    reg.save(
+        fig,
+        "gi_feasibility",
+        SECTION_GI,
+        "Pairwise feasibility",
+        "Every candidate pair is classified from the design alone - cell counts in the four groups, "
+        "co-occurrence, conditioning, batch and replicate representation - before any expression value is "
+        "read. Only TESTABLE and EXPLORATORY_ONLY pairs are fitted; the others are recorded with a reason "
+        "and are absent from the effect matrix, never written as a zero interaction.",
+    )
+
+
+def _gi_effect_heatmap(result, reg: FigureRegistry, cfg: Config, unit: str) -> None:
+    M = result.effect_matrix
+    if M.empty:
+        return
+    n_genes = min(60, M.shape[1])
+    rank = M.abs().max(axis=0).sort_values(ascending=False)
+    genes = list(rank.index[:n_genes])
+    sub = M[genes]
+    pairs = list(sub.index[: min(40, sub.shape[0])])
+    sub = sub.loc[pairs]
+    lim = float(np.nanpercentile(np.abs(sub.to_numpy()), 99)) or 1.0
+    fig, ax = plt.subplots(figsize=(min(0.22 * len(genes) + 4, 18), 0.3 * len(pairs) + 2.5))
+    im = ax.imshow(sub.to_numpy(), aspect="auto", cmap="RdBu_r", vmin=-lim, vmax=lim)
+    ax.set_yticks(range(len(pairs)))
+    ax.set_yticklabels(pairs, fontsize=8)
+    step = max(1, len(genes) // 40)
+    ax.set_xticks(range(0, len(genes), step))
+    ax.set_xticklabels(genes[::step], rotation=90, fontsize=7)
+    ax.set_xlabel("downstream gene")
+    ax.set_title("Interaction effect: departure from the additive prediction")
+    fig.colorbar(im, ax=ax, label=f"interaction effect ({unit})", fraction=0.025, pad=0.01)
+    reg.save(
+        fig,
+        "gi_effect_heatmap",
+        SECTION_GI,
+        "Interaction effect matrix",
+        f"Rows are fitted pairs, columns the {len(genes)} genes with the largest absolute interaction. "
+        f"Blue is a response below the additive prediction, red above it, on the {unit} scale. "
+        "Zero means the joint response is what the two individual responses predict - not that the two "
+        "genes are unrelated.",
+    )
+
+
+def _gi_volcano(result, reg: FigureRegistry, cfg: Config, unit: str) -> None:
+    sig = result.significance
+    if sig is None or sig.empty:
+        return
+    fig, ax = plt.subplots(figsize=(6.4, 5.0))
+    q = np.clip(sig["fdr"].to_numpy(dtype=float), 1e-300, 1.0)
+    y = -np.log10(q)
+    called = sig["significant"].to_numpy(dtype=bool)
+    ax.scatter(sig["interaction_effect"][~called], y[~called], s=6, color="#cbd5e0", linewidths=0, label="not called")
+    ax.scatter(sig["interaction_effect"][called], y[called], s=10, color="#c53030", linewidths=0, label="FDR call")
+    ax.axhline(-np.log10(cfg.genetic_interactions.fdr_alpha), color="#4a5568", lw=0.8, ls="--")
+    ax.axvline(0, color="#4a5568", lw=0.8)
+    ax.set_xlabel(f"interaction effect ({unit})")
+    ax.set_ylabel("-log10 BH FDR")
+    ax.set_title("Departures from additivity across all tested pair x gene hypotheses")
+    ax.legend(frameon=False, fontsize=8)
+    sns.despine(ax=ax)
+    reg.save(
+        fig,
+        "gi_volcano",
+        SECTION_GI,
+        "Interaction volcano",
+        "One point per tested (pair, gene) hypothesis. The FDR is controlled over the whole family shown "
+        "here, so a single gene passing is a gene-level call, not a pair-level one; pair-level evidence is "
+        "the resampling omnibus p in interaction_summary.csv.",
+    )
+
+
+def _gi_expected_vs_observed(result, reg: FigureRegistry, cfg: Config, unit: str) -> None:
+    sig = result.significance
+    if sig is None or sig.empty or "mean_ab_expected_additive" not in sig.columns:
+        return
+    summary = result.summary
+    if summary is None or summary.empty:
+        return
+    # Two pairs with the most calls and, where they exist, two with none: a
+    # report that only ever shows departures teaches the reader to expect one.
+    calls = summary["n_significant_positive"] + summary["n_significant_negative"]
+    with_calls = summary[calls > 0].head(2)
+    without = summary[calls == 0].head(2)
+    order = pd.concat([with_calls, without]) if not without.empty else summary.head(4)
+    if order.empty:
+        return
+    pairs = [(r["target_a"], r["target_b"]) for _, r in order.iterrows()]
+    labels = {
+        (r["target_a"], r["target_b"]): (
+            "departure" if (r["n_significant_positive"] + r["n_significant_negative"]) > 0 else "no departure"
+        )
+        for _, r in order.iterrows()
+    }
+    ncol = min(len(pairs), 4)
+    fig, axes = plt.subplots(1, ncol, figsize=(3.4 * ncol, 3.6), squeeze=False)
+    for ax, (a, b) in zip(axes[0], pairs):
+        sel = sig[(sig["target_a"] == a) & (sig["target_b"] == b)]
+        if sel.empty:
+            ax.axis("off")
+            continue
+        exp = sel["mean_ab_expected_additive"].to_numpy(dtype=float)
+        obs = sel["mean_ab_observed"].to_numpy(dtype=float)
+        called = sel["significant"].to_numpy(dtype=bool)
+        ax.scatter(exp[~called], obs[~called], s=6, color="#cbd5e0", linewidths=0)
+        ax.scatter(exp[called], obs[called], s=12, color="#c53030", linewidths=0)
+        lo = float(np.nanmin([exp.min(), obs.min()]))
+        hi = float(np.nanmax([exp.max(), obs.max()]))
+        ax.plot([lo, hi], [lo, hi], color="#2b6cb0", lw=1.0)
+        ax.set_title(f"{a} + {b}\n{labels.get((a, b), '')}", fontsize=10)
+        ax.set_xlabel(f"additive prediction\n({unit})", fontsize=8)
+        ax.set_ylabel(f"observed joint mean ({unit})", fontsize=8)
+        sns.despine(ax=ax)
+    fig.suptitle("Observed joint response vs the additive prediction", y=1.04)
+    fig.tight_layout()
+    reg.save(
+        fig,
+        "gi_expected_vs_observed",
+        SECTION_GI,
+        "Observed vs additive prediction",
+        "Per gene, the group mean of the double-perturbation cells against "
+        "mean(A only) + mean(B only) - mean(reference). The blue line is exact additivity. "
+        "Pairs with calls are shown next to pairs without, so an additive result is as visible as a "
+        "departure. Points are unadjusted group means shown for interpretation; the tested quantity is "
+        "the covariate-adjusted model coefficient.",
+    )
+
+
+def _gi_calibration(result, reg: FigureRegistry, cfg: Config) -> None:
+    ctrl = getattr(result, "control_significance", None)
+    sig = result.significance
+    if (ctrl is None or ctrl.empty) and (sig is None or sig.empty):
+        return
+    fig, ax = plt.subplots(figsize=(5.2, 5.0))
+    for frame, label, color in ((ctrl, "negative-control pairs", "#38a169"), (sig, "tested pairs", "#2b6cb0")):
+        if frame is None or frame.empty:
+            continue
+        p = np.sort(np.clip(frame["pval"].to_numpy(dtype=float), 1e-300, 1.0))
+        exp = (np.arange(1, p.size + 1) - 0.5) / p.size
+        ax.plot(-np.log10(exp), -np.log10(p), lw=1.4, color=color, label=f"{label} (n={p.size})")
+    lim = ax.get_xlim()[1]
+    ax.plot([0, lim], [0, lim], color="#4a5568", lw=0.8, ls="--")
+    ax.set_xlabel("-log10 expected p (uniform)")
+    ax.set_ylabel("-log10 observed p")
+    ax.set_title("Calibration of the interaction test")
+    ax.legend(frameon=False, fontsize=8)
+    sns.despine(ax=ax)
+    reg.save(
+        fig,
+        "gi_calibration",
+        SECTION_GI,
+        "Negative-control calibration",
+        "Negative-control pairs are a real target paired with a non-targeting guide. They have their own "
+        "BH family and never enter the reported pairs. This curve is DESCRIPTIVE, not a calibration check: "
+        "in a designed two-position library the control guide in slot 2 means 'no second gene', so the "
+        "target-only arm carries the target plus another gene and the contrast is a real biological "
+        "difference. Departure from the diagonal is not evidence of miscalibration.",
+    )
+
+
+def _gi_coverage(result, reg: FigureRegistry, cfg: Config) -> None:
+    cov = result.coverage
+    if cov is None or cov.empty or "n_cells_ab" not in cov.columns:
+        return
+    real = cov[~cov["is_negative_control_pair"]] if "is_negative_control_pair" in cov.columns else cov
+    real = real.dropna(subset=["n_cells_ab"])
+    if real.empty:
+        return
+    fig, ax = plt.subplots(figsize=(6.4, 4.6))
+    for status, grp in real.groupby("feasibility"):
+        ax.scatter(
+            grp[["n_cells_a_only", "n_cells_b_only"]].min(axis=1),
+            grp["n_cells_ab"],
+            s=18,
+            alpha=0.85,
+            linewidths=0,
+            color=_GI_STATUS_COLORS.get(str(status), "#718096"),
+            label=str(status).replace("_", " ").title(),
+        )
+    ax.axhline(cfg.genetic_interactions.min_cells_joint, color="#4a5568", lw=0.8, ls="--")
+    ax.axvline(cfg.genetic_interactions.min_cells_single, color="#4a5568", lw=0.8, ls="--")
+    ax.set_xscale("symlog")
+    ax.set_yscale("symlog")
+    ax.set_xlabel("cells in the smaller single-perturbation group")
+    ax.set_ylabel("cells carrying both targets")
+    ax.set_title("Coverage drives feasibility")
+    ax.legend(frameon=False, fontsize=7, loc="best")
+    sns.despine(ax=ax)
+    reg.save(
+        fig,
+        "gi_coverage",
+        SECTION_GI,
+        "Pair coverage",
+        "Dashed lines are the configured minimum group sizes. A pair can clear both and still be refused "
+        "for non-identifiability or confounding, which coverage alone does not show.",
+    )
