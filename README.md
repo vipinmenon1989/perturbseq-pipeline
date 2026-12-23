@@ -326,6 +326,8 @@ Details: [`docs/cell_type_analysis.md`](docs/cell_type_analysis.md),
 [`docs/replicate_analysis.md`](docs/replicate_analysis.md),
 [`docs/context_scores.md`](docs/context_scores.md).
 
+How it works, every knob and every refusal rule: [Cell-type and organoid analysis](#cell-type-and-organoid-analysis) below.
+
 ### Organoid Perturb-seq analysis
 
 > **How does a perturbation change the cellular composition, developmental
@@ -364,6 +366,8 @@ above are reported as `NOT SUPPORTED` for exactly this reason.
 Details: [`docs/organoid_analysis.md`](docs/organoid_analysis.md),
 [`docs/trajectory_and_programs.md`](docs/trajectory_and_programs.md),
 [`docs/atlas.md`](docs/atlas.md).
+
+How it works, every knob and every refusal rule: [Cell-type and organoid analysis](#cell-type-and-organoid-analysis) below.
 
 ### Pairwise genetic interaction analysis
 
@@ -479,7 +483,9 @@ guide-sequence replication.
 * **Synthetic calibration has been independently evaluated** against known
   planted truth and re-evaluated after the seeding correction.
 
-Method, defaults and limitations in full:
+How it works, every knob and every refusal rule:
+[Genetic interaction analysis](#genetic-interaction-analysis) below. Method,
+defaults and limitations in full:
 [`docs/genetic_interactions.md`](docs/genetic_interactions.md). Example configs:
 `config/example_genetic_interactions_designed.yaml` and
 `config/example_genetic_interactions_high_moi.yaml`. Runnable demonstration
@@ -1559,6 +1565,334 @@ Non-targeting guides are detected by pattern (`non`, `non_targeting`, `NTC`,
 `scramble`, …) via `guides.ntc_patterns` and used as the preferred control group.
 
 ---
+
+## High-MOI assignment
+
+Everything above assigns **one** target per cell. When cells carry several, the
+dominance rule is the wrong question: there is no runner-up to beat. `high_moi`
+mode asks a different one — *is this guide present at all?* — once per guide per
+cell, and keeps every answer.
+
+The default `threshold` method:
+
+```python
+member = umi >= max(high_moi.min_umi, high_moi.min_frac_of_top * top_umi_in_cell)
+```
+
+The floor stops low-level crosstalk becoming a perturbation; the fraction-of-top
+term scales that floor with how deeply the cell was sequenced, so a deep cell
+does not accumulate spurious members.
+
+| Then, per cell | Result |
+|---|---|
+| more than `max_guides_per_cell` called | the whole cell is dropped — a cell "carrying" 40 guides is a droplet artefact, not a 40-fold perturbation |
+| fewer than `min_guides_per_cell` | dropped |
+| otherwise | every called guide is kept, and the cell contributes to every one of its targets |
+
+```yaml
+guides:
+  assignment_mode: high_moi
+  ntc_label: non-targeting
+  high_moi:
+    method: threshold        # or knee, fishash, poisson_gauss
+    min_umi: 10              # absolute floor
+    min_frac_of_top: 0.02    # ...and at least this fraction of the cell's top guide
+    max_guides_per_cell: 30  # above this the cell is dropped as a multiplet
+    min_guides_per_cell: 1
+    ntc_pseudo_targets: true # test NTC guides as if they were targets
+    membership_obsm_key: perturbation_membership
+    guide_membership_obsm_key: guide_membership
+```
+
+`knee` takes the largest log1p drop between consecutive ranked guides in each
+cell instead of a fixed cut, which suits libraries whose depth varies a lot.
+`fishash` and `poisson_gauss` fit a background model per guide. Four methods,
+one output contract: a sparse cells × targets 0/1 matrix in
+`obsm['perturbation_membership']`.
+
+**`ntc_pseudo_targets` is the honesty check.** Non-targeting guides are carried
+through as if they were real targets, so the stages that follow report how often
+a guide with nothing to perturb produces a signal. That rate is written to
+`tables/enrichment_pseudo_targets.csv`.
+
+**What changes downstream.** `obs['target_gene']` still exists — it is the
+cell's highest-UMI target — but the statistical stages stop using it and read
+the membership matrix instead. Read PS score, lochNESS and distance in this mode
+knowing they summarise a *membership state*, not a clean single-target group: a
+cell carrying four targets contributes its mixture to all four.
+
+### The joint membership regression
+
+Assigning a multi-target cell to one target throws away the rest and lets their
+effects leak into the one you kept. The regression does not choose. One model
+per gene, every target a column:
+
+```
+lognorm_g  ~  1 + membership (all targets) + n_guides + log(total_counts) + lane
+```
+
+so a cell carrying A, B and C informs all three coefficients, each adjusted for
+the others being present. Membership coefficients are ridge-penalised; the
+intercept and covariates are not. Significance comes from permutation, and the
+stage reports an **empirical FDR** — how often permuted data clear the same cut.
+
+```yaml
+regression:
+  enabled: true          # needs high_moi or precomputed_membership
+  genes: modules         # or hvg, or all — see Demo 4 on what 'all' costs
+  min_cells: 10          # a target needs this many carriers to get a column
+  ridge_alpha: 1.0
+  n_permutations: 10
+  n_guides_covariate: true   # guide burden, so "carries more guides" is not an effect
+  depth_covariate: true
+  batch_key: lane_id
+  fdr_alpha: 0.05
+  fdr_scope: global
+```
+
+Read that empirical FDR before quoting a call set — on a transcriptome-wide gene
+selection it can be high enough to make the list a ranking rather than a set of
+discoveries. Full method in
+[`docs/high_moi_assignment.md`](docs/high_moi_assignment.md).
+
+---
+
+## Cell-type and organoid analysis
+
+The stages so far pool every cell carrying a perturbation. That is right for a
+cell line and wrong for a tissue, where the same perturbation can do one thing
+in one cell type and nothing in another, and where an apparent expression change
+can be a change in *which cells are there* rather than in what any cell is doing.
+
+### Cell-type mode
+
+Every perturbation is re-tested **within** each identity, and the results are
+compared across identities to score how context-specific each target is.
+
+| Decision | Rule |
+|---|---|
+| is this target × identity testable? | at least `min_cells_per_group` perturbed and `min_control_cells` control cells in that identity |
+| not testable | written to `tables/cell_type_skipped.csv` with the reason — never silently dropped |
+| which control? | `control: ntc` (preferred) or `other` |
+| which genes? | `genes: hvg` (the clustering HVGs, capped at `max_genes`) or `all` |
+
+```yaml
+cell_type:
+  enabled: true
+  annotation: {column: my_celltype_column}  # supplied, never inferred
+  min_cells_per_group: 30
+  min_control_cells: 30
+  control: ntc
+  genes: hvg
+  max_genes: 2000
+  fdr_alpha: 0.05
+
+context_scores:          # the same per-cell scores, computed per identity
+  enabled: true
+  representation: X_pca
+  min_cells: 30
+  n_permutations: 200
+  distance: true
+  compute_mmd: true
+  ps_score: false        # these two are expensive; off unless asked for
+  lochness: false
+  phenotype_modules: true
+```
+
+**Context specificity is a comparison, not a per-identity p-value.** A target
+significant in one identity and not in another may simply have had more cells
+there. The stage reports the effect in each identity alongside the coverage that
+produced it, so "specific" can be separated from "underpowered".
+
+### Replicate awareness
+
+Cells in one identity are not independent replicates of each other — they came
+from the same dissociation. Supply an experimental unit and the contrasts move
+to the unit level.
+
+```yaml
+replicate:
+  enabled: true
+  unit_column: my_pool_column
+  unit_kind: pool        # name what a unit IS: pool, organoid, well, animal
+  block_column: my_batch_column
+  min_replicates: 3
+  min_cells_per_sample: 20
+  method: paired_t
+  leave_one_out: true    # does one unit carry the result?
+```
+
+Without a unit column the cell-level p-values are reported and **labelled
+exploratory**, and replicate-level contrasts are declined with a reason rather
+than returned as negative results.
+
+### Organoid mode
+
+`--organoid` includes `--cell-type` and adds the questions a tissue model raises:
+composition versus transcriptional response, developmental trajectories,
+cell-type-specific regulatory programs, and an integrated atlas.
+
+```yaml
+organoid:
+  enabled: true
+  design:
+    pool_column: my_pool_column      # a pool is NOT an organoid
+    batch_column: my_batch_column    # differentiation run, not sequencing lane
+    organoid_column: null            # unset when organoids were pooled
+    clone_column: null               # unset when no clone barcode was read out
+    kind: auto                       # mosaic or uniform, decided from the data
+  min_units: 3
+  min_cells_per_unit: 20
+  differential_abundance: true
+  compositional_distance: true
+  phenotype_split: true              # composition vs transcription
+```
+
+**The feasibility table is the point.** Before computing anything the stage
+writes one row per analysis to `tables/organoid_feasibility.csv` with a verdict
+and, when refused, the requirement that is missing. On the bundled CHOOSE slice
+that reads:
+
+| Analysis | Verdict |
+|---|---|
+| `differential_abundance` | SUPPORTED WITH CAVEATS — 11 units hold both arms; proportions are compositional, so a rise in one population can be a fall in another |
+| `organoid_heterogeneity` | NOT SUPPORTED — *a pool of organoids is not an organoid* |
+| `clonal_analysis` | NOT SUPPORTED — no clone or lineage barcode present |
+| `lineage_tracing` | NOT SUPPORTED — a transcriptional "lineage" label is a cell state, not a traced lineage, and pseudotime is not lineage information |
+| `non_cell_autonomous` | NOT SUPPORTED — needs spatial data or organoid-resolved sampling with a measured mutant fraction |
+
+Four of five refused, each naming what would be needed. Details in
+[`docs/cell_type_analysis.md`](docs/cell_type_analysis.md),
+[`docs/context_scores.md`](docs/context_scores.md),
+[`docs/replicate_analysis.md`](docs/replicate_analysis.md),
+[`docs/organoid_analysis.md`](docs/organoid_analysis.md),
+[`docs/trajectory_and_programs.md`](docs/trajectory_and_programs.md) and
+[`docs/atlas.md`](docs/atlas.md).
+
+---
+
+## Genetic interaction analysis
+
+Every stage above estimates one effect per target. This one estimates what two
+targets do that neither explains, for each downstream gene:
+
+```
+I = Y(A and B) − Y(A alone) − Y(B alone) + Y(reference)
+```
+
+fitted as the product-term coefficient of a model that also carries both main
+effects, the covariates, and — in a random high-MOI screen — the main effects of
+the targets that co-occur with the pair, ridge-penalised.
+
+**The null is additivity on a stated scale.** On the default `lognorm` scale
+additive means multiplicative in fold change; `response_scale: normalized` tests
+additivity of differences instead. They are different hypotheses and every
+output row records which was used.
+
+**Significance comes from a restricted wild bootstrap.** Cells are partitioned
+into blocks and residuals are reweighted by Gaussian multipliers under a null
+that **holds both main effects fixed and nulls only the interaction term**. A
+plain label shuffle would destroy the main effects too, and then any pair with
+two strong singles would look like it interacted. Standard errors are HC3;
+`gc_lambda` applies a genomic-control correction per pair.
+
+### It classifies before it estimates
+
+Every candidate pair is judged from the design alone, before an expression value
+is read:
+
+| Status | Meaning |
+|---|---|
+| `TESTABLE` | enough coverage, identifiable, replicate-level inference available |
+| `EXPLORATORY_ONLY` | fitted, but the evidence is within-screen — no usable biological replicates |
+| `INSUFFICIENT_COVERAGE` | one of the four groups is below its minimum cell count |
+| `NOT_IDENTIFIABLE` | individual and joint effects cannot be separated — an empty group, near-perfect co-occurrence, or a rank-deficient design |
+| `CONFOUNDED` | identifiable in principle, but the pair term is confounded with batch or guide burden |
+| `NO_VALID_REFERENCE` | no cells carry neither target, so there is nothing to contrast against |
+| `NOT_SUPPORTED` | outside what this stage estimates — same target twice, a control pseudo-target, or an order above 2 |
+
+A refused pair is written to `interaction_coverage.csv` with its reason and is
+**absent** from the effect matrix. It is never a zero, and the ridge is never
+used to make a non-identifiable pair finite.
+
+Alongside the status, every fitted pair carries an `interaction_scope` —
+`CONSTRUCT_LEVEL`, `CONSTRUCT_REPLICATED`, `INDEPENDENT_COOCCURRENCE` or
+`NOT_SEPARABLE`. When one construct delivers the pair, a construct-specific
+effect enters the contrast through the same column as the interaction and no
+estimator on a four-group design can separate them. That is identifiability, not
+quality, and more cells will not fix it.
+
+```yaml
+genetic_interactions:
+  enabled: true
+  method: auto              # designed | high_moi | auto (raises if ambiguous)
+  response_scale: lognorm   # or normalized — a different null
+  genes: modules            # or hvg, or all
+
+  # coverage: the four groups a pair needs
+  min_cells_single: 25
+  min_cells_joint: 25
+  min_cells_reference: 50
+  candidate_min_cooccurrence: 1
+  max_pairs: 200
+
+  # identifiability guards
+  max_pair_collinearity: 0.9
+  max_condition_number: 1.0e6
+  max_burden_vif_r2: 0.9
+  min_residual_df: 20
+
+  # the high-MOI nuisance block
+  nuisance_min_cooccurrence: 10
+  max_nuisance_targets: 50
+  ridge_alpha: 1.0
+
+  # covariates and inference
+  batch_key: lane_id
+  replicate_key: null       # with one, inference is replicate-level
+  min_replicates: 2
+  require_replicates: false
+  depth_covariate: true
+  n_guides_covariate: true
+  burden_sensitivity: true
+  se_type: hc3
+  n_resamples: 200
+  n_resample_blocks: 200
+  resample_weights: gaussian
+  min_resample_blocks: 10   # below this the omnibus p is annotated as quantised
+
+  # multiple testing and controls
+  fdr_alpha: 0.05
+  fdr_scope: global         # one BH family over all (pair, gene) hypotheses
+  negative_control_pairs: true
+  max_control_pairs: 20
+  significance_table: all
+```
+
+**Two knobs worth understanding before you turn them.** `fdr_scope: global`
+puts every (pair, gene) hypothesis in one BH family, which is the conservative
+choice; `pair` corrects within each pair and will call more. And
+`min_resample_blocks` produces a *note*, not a suppression —
+below ten blocks the resampling null is coarse, the attainable p-values are
+quantised, and the omnibus is conservative. The stage writes that into
+`pair_test_note` ("*with fewer than 10 blocks the null is coarse and this
+p-value is conservative*") rather than hiding it, and on such a design you
+should read the per-gene results rather than lean on the pair-level p.
+
+**What the negative-control pairs are, and are not.** `negative_control_pairs`
+pairs a real target with a non-targeting guide and puts them in a separate BH
+family. In a random high-MOI library that is a clean null. In a designed
+two-position library it is **not**: carrying the control guide in slot two *is*
+the event "no second gene here", so the target-only arm is made of cells that
+carry the target and something else, whose real effects enter the contrast. The
+shipped rate is a descriptive diagnostic, labelled as such in
+`interaction_qc.csv`, and is not a false-positive rate. Real-data false-positive
+calibration remains unmeasured; the calibration evidence that exists is on
+synthetic data with known planted truth.
+
+Full method, defaults and limitations in
+[`docs/genetic_interactions.md`](docs/genetic_interactions.md).
+
 
 ## Scaling
 
