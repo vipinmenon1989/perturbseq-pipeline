@@ -260,14 +260,22 @@ Measured on the real runs (from each run's `interaction_qc.csv`):
 
 | Run | Cells | Pairs fitted | Genes | Stage seconds | Peak RSS |
 |---|---|---|---|---|---|
-| Norman 2019 | 91,147 | 131 | 1,248 | 502.0 | 23,723.9 MB |
-| Wessels 2023 | 30,707 | 142 | 857 | 114.8 | 5,880.6 MB |
+| Norman 2019 | 91,147 | 131 | 1,248 | 440.1 | 23,743.5 MB |
+| Wessels 2023 | 30,707 | 142 | 857 | 115.6 | 5,851.2 MB |
 | Yao guide-pooled | 23,970 | 0 | 970 | 27.9 | 7,892.9 MB |
 | Yao conventional | 64,923 | 0 | 1,047 | 136.1 | 19,475.1 MB |
 
 Both columns are the `runtime_seconds` and `peak_memory_mb` rows of each run's
 `interaction_qc.csv`, measured on a shared 16-core allocation. Peak RSS is the
-whole pipeline process, not the stage alone.
+whole pipeline process, not the stage alone. Wall-clock varies between identical
+runs on a shared node (Norman: 502.0 s and 440.1 s), so treat these as orders of
+magnitude.
+
+**Reproducibility, end to end.** Re-running both designed screens from scratch
+in a separate job reproduces `interaction_coverage.csv`,
+`interaction_effect_matrix.csv`, `interaction_significance.csv` and
+`interaction_summary.csv` **byte-identically** on both datasets. Only
+`interaction_qc.csv` differs, in its two timing rows.
 
 ## 14. Known limitations
 
