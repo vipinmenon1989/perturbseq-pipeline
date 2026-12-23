@@ -7,7 +7,7 @@
 | Frozen for external validation | `7eccc7c65aaa66a999c1589f2c5cc24c21fd5bee` |
 | Head commit | ``66753430b376702f8cc76ec16b17b2ec55285462`` |
 | Working tree | isolated `git worktree` at `…/perturbseq-pipeline-gi`; the primary checkout and its three uncommitted files were never touched |
-| Validation workspace | `/local/projects-t3/lilab/vmenon/PertTF-Virtual-Challeng-Weilab/GeneticInteractionValidation` |
+| Validation workspace | `<workspace>/GeneticInteractionValidation` (outside the repository; never committed) |
 | Interpreter | conda env `perturbseq-pipeline` (Python 3.11.15, anndata 0.12.19, scanpy 1.11.5, numpy 2.4.6, pandas 2.3.3) |
 | Date | 2026-12-22 |
 

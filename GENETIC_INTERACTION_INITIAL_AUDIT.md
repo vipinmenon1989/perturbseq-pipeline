@@ -6,7 +6,7 @@ source file is modified by this document.
 
 | Item | Value |
 |---|---|
-| Repository | `/local/projects-t3/lilab/vmenon/PertTF-Virtual-Challeng-Weilab/perturbseq-pipeline` |
+| Repository | `<workspace>/perturbseq-pipeline` |
 | Remote | https://github.com/vipinmenon1989/perturbseq-pipeline |
 | Base commit | `195fb8d7e6478dc9e79f0a9737951b0289113a2a` — *Merge pull request #16 from yangqi-su/feat/kd-non-carrier-baseline* (2026-10-19) |
 | Base branch | `main` |
@@ -32,7 +32,7 @@ The package is **not** installed into the default interpreter. The working
 environment is the conda env `perturbseq-pipeline`:
 
 ```
-/local/projects-t3/lilab/vmenon/anaconda3/envs/perturbseq-pipeline/bin/python
+<conda-root>/envs/perturbseq-pipeline/bin/python
 ```
 
 and in the worktree the sources are put ahead of the editable install with
@@ -287,7 +287,7 @@ pre-change baseline is recorded here.
 
 ```
 cd <worktree> && PYTHONPATH=$PWD/src \
-  /local/projects-t3/lilab/vmenon/anaconda3/envs/perturbseq-pipeline/bin/python \
+  <conda-root>/envs/perturbseq-pipeline/bin/python \
   -m pytest tests -q -p no:cacheprovider
 ```
 
