@@ -17,6 +17,7 @@ from .metadata import (  # noqa: F401
     annotation_coverage,
     resolve_cell_types,
     resolve_experimental_units,
+    resolve_replicate_units,
 )
 from .perturbation import (  # noqa: F401
     CellTypeResults,
@@ -33,6 +34,7 @@ __all__ = [
     "cell_type_representation",
     "resolve_cell_types",
     "resolve_experimental_units",
+    "resolve_replicate_units",
     "target_expression_by_cell_type",
     "test_within_cell_type",
 ]

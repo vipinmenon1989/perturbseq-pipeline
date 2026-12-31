@@ -434,7 +434,11 @@ def _run_harmony(expr: ad.AnnData, cfg: Config) -> Optional[str]:
         n_batches,
         embedding.nbytes / (1024.0**3),
     )
-    out = harmonypy.run_harmony(embedding, expr.obs, key)
+    batches = expr.obs
+    if batches[key].isna().any():
+        # Harmony cannot sort missing values among labels: cells without a batch id form one group.
+        batches = batches[[key]].astype(str)
+    out = harmonypy.run_harmony(embedding, batches, key)
     corrected = np.asarray(out.result() if hasattr(out, "result") else out.Z_corr)
     # Orient defensively because harmonypy versions have historically differed
     # in whether corrected coordinates are cells x PCs or PCs x cells.

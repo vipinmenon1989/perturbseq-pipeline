@@ -26,12 +26,33 @@ donor or biological replicate. It is not:
 - an arbitrary subdivision of one biological sample,
 - a cell.
 
-The unit column must be complete. A column with missing values is **refused**
-with a note, rather than producing a partial `nan` group.
+The lanes of one donor are therefore one replicate, however many there are. A
+lane counts only when you declare it, and declaring it states that the lanes
+hold independent samples.
 
-When no unit column is configured or found, the stage does not fall back to
-cell-level testing: it reports that replicate-level inference is impossible and
-stops.
+### Which column is used
+
+| Configuration | What happens |
+|---|---|
+| `replicate.unit_column` is set | exactly that column is used |
+| it is set, but the column does not exist | the stage is skipped and names the column |
+| it is not set, but `organoid.design` declares a unit | the first declared column that exists is used: `organoid_column`, `replicate_column`, `pool_column` |
+| no unit is declared | the stage is skipped and asks for `replicate.unit_column` |
+
+The unit column must be complete for every perturbed and control cell. If an id
+is missing, the stage is skipped and asks for complete metadata: it drops no
+cells and uses no other column. A blank entry in the sample metadata file is a
+missing id.
+
+A skipped stage never stops the rest of the run, and it does not mean that the
+perturbation has no effect. The reason is in the report and in the module
+status. Trajectory and regulatory results then carry cell-level evidence only.
+
+**If you relied on lanes before:** earlier versions used the metadata key or the
+lane when no unit was declared, and could prefer them to `unit_column` when the
+cell-type stage was enabled. Results from such runs may count lanes as
+replicates, so check which unit they used. To test across a column now, name it
+in `replicate.unit_column`.
 
 ## Aggregation
 

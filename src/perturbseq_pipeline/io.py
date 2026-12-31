@@ -516,7 +516,9 @@ def attach_sample_metadata(adata: ad.AnnData, cfg: Config, n_lanes: int) -> ad.A
         target = c if c not in adata.obs.columns else f"{c}_meta"
         if target != c:
             logger.warning("obs already has column %r; metadata column stored as %r", c, target)
-        adata.obs[target] = pd.Categorical(mapped.astype(str)) if mapped.dtype == object else mapped.to_numpy()
+        # A blank entry stays missing; as text it would become a level called "nan".
+        text = mapped.dtype == object
+        adata.obs[target] = pd.Categorical(mapped.astype(str).where(mapped.notna())) if text else mapped.to_numpy()
     if "sample_id" not in adata.obs.columns:
         adata.obs["sample_id"] = adata.obs[LANE_KEY].astype(str)
     logger.info("Merged %d metadata column(s): %s", len(new_cols), new_cols)

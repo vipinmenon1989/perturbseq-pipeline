@@ -18,7 +18,7 @@ import pandas as pd
 from ..config import Config
 from ..plots import FigureRegistry
 from . import replicate_plots
-from .metadata import CellTypeContext, ExperimentalUnits, resolve_experimental_units
+from .metadata import CellTypeContext, ExperimentalUnits, resolve_replicate_units
 from .pseudobulk import (
     DESIGN_PAIRED,
     build_pseudobulk,
@@ -83,15 +83,17 @@ def run_replicate_stage(
     cell_level: Optional[pd.DataFrame] = None,
     unit_fallback_columns=(),
 ) -> ReplicateStage:
-    """Aggregate to pseudobulk, test across units, and report what was possible."""
+    """Aggregate to pseudobulk, test across units, and report what was possible.
+
+    A declared ``replicate.unit_column`` always decides the unit. ``units`` and
+    ``unit_fallback_columns`` are explicit choices of the caller for the case
+    that the configuration declares none.
+    """
     stage = ReplicateStage()
     rcfg = cfg.replicate
 
-    if units is None:
-        fallbacks = tuple(x for x in (rcfg.unit_column, *unit_fallback_columns) if x)
-        units = resolve_experimental_units(
-            expr, cfg, min_control_cells=rcfg.min_cells_per_sample, fallback_columns=fallbacks
-        )
+    if units is None or rcfg.unit_column:
+        units = resolve_replicate_units(expr, cfg, fallback_columns=unit_fallback_columns)
     stage.units = units
     stage.notes.extend(units.notes)
 
@@ -111,7 +113,7 @@ def run_replicate_stage(
     stage.notes.extend(pb.notes)
     if not pb.ok:
         stage.status = "skipped"
-        stage.status_note = pb.notes[-1] if pb.notes else "pseudobulk could not be built"
+        stage.status_note = units.refusal or (pb.notes[-1] if pb.notes else "pseudobulk could not be built")
         return stage
 
     pb.design, design_notes = choose_design(pb, cfg)

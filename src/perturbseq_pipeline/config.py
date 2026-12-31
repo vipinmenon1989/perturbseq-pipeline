@@ -996,7 +996,8 @@ class ReplicateConfig:
 
     enabled: bool = False
     #: ``obs`` column identifying the independent experimental unit. When unset,
-    #: the organoid design columns are used, then the lane key as a last resort.
+    #: the declared organoid design columns are used. Lanes are never used
+    #: automatically: with no declared unit, replicate-level inference is skipped.
     unit_column: Optional[str] = None
     #: What one unit is, for the record: 'pool', 'organoid', 'donor', 'replicate'.
     unit_kind: str = "unspecified"

@@ -1164,13 +1164,11 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
                 cfg,
                 registry,
                 ctx=cell_type_stage.context if cell_type_stage is not None else None,
-                units=cell_type_stage.units if cell_type_stage is not None else None,
                 cell_level=(
                     cell_type_stage.results.differential
                     if cell_type_stage is not None and cell_type_stage.results is not None
                     else None
                 ),
-                unit_fallback_columns=(cfg.metadata.key_column, io_mod.LANE_KEY),
             )
         except Exception as exc:
             logger.error("Replicate-aware stage failed: %s", exc)
@@ -1289,6 +1287,7 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
     # =====================================================================
     development_stage = None
     if cfg.trajectory.enabled or cfg.regulatory.enabled:
+        from .cell_type.metadata import resolve_replicate_units
         from .organoid.development_workflow import run_development_stage
 
         if cfg.trajectory.enabled:
@@ -1297,16 +1296,21 @@ def run_pipeline(cfg: Config, verbose: bool = False, config_path: Optional[str] 
             status.start("regulatory")
         logger.info("=== Stage 12f: developmental trajectory and regulatory programs ===")
         try:
+            # Per-unit evidence is replicate-level evidence, so it needs the declared
+            # unit, not the grouping that the cell-type stage uses for description.
+            replicate_units = None
+            if cell_type_stage is not None:
+                replicate_units = resolve_replicate_units(expr, cfg)
+                if replicate_units.refusal:
+                    warnings.append(
+                        "Trajectory and regulatory results carry cell-level evidence only. " + replicate_units.refusal
+                    )
             development_stage = run_development_stage(
                 expr,
                 cfg,
                 registry,
                 cell_type_labels=(cell_type_stage.context.labels if cell_type_stage is not None else None),
-                units=(
-                    cell_type_stage.units.units
-                    if cell_type_stage is not None and cell_type_stage.units is not None
-                    else None
-                ),
+                units=replicate_units.units if replicate_units is not None and replicate_units.column else None,
             )
         except Exception as exc:
             logger.error("Development stage failed: %s", exc)

@@ -1,7 +1,6 @@
 """Where cell identities and experimental units come from.
 
-Two questions are answered here, and both are answered *explicitly* rather than
-by inference:
+Three questions are answered here:
 
 ``resolve_cell_types``
     Which ``obs`` column holds the biological cell identity. A Leiden partition
@@ -9,11 +8,16 @@ by inference:
     supplied as an external table, or produced by marker scoring against a
     reference the user provided.
 
+``resolve_replicate_units``
+    Which column identifies the *independent* experimental unit. Only a column
+    the researcher declared is used; otherwise the result says why there is
+    none. Replicate-aware pseudobulk and the per-unit trajectory and
+    regulatory tests take their units from here.
+
 ``resolve_experimental_units``
-    Which column identifies an independent experimental unit, and which units
-    are actually eligible for a perturbed-vs-control contrast. A sequencing lane
-    is not automatically a biological replicate, and an arbitrary subdivision of
-    one biological sample is never treated as one.
+    Which column groups the cells for description and for restricted
+    permutations. It may fall back to a technical grouping such as the lane,
+    which does not make that grouping a biological replicate.
 """
 
 from __future__ import annotations
@@ -87,6 +91,8 @@ class ExperimentalUnits:
     blocks: Optional[pd.Series] = None
     block_column: str = ""
     notes: List[str] = field(default_factory=list)
+    #: Why no column could be used for replicate-level inference; '' when one was.
+    refusal: str = ""
 
     @property
     def n_units(self) -> int:
@@ -307,11 +313,12 @@ def resolve_experimental_units(
     min_control_cells: Optional[int] = None,
     fallback_columns: Sequence[str] = (),
 ) -> ExperimentalUnits:
-    """Resolve the independent experimental unit and the units eligible for a contrast.
+    """Resolve the column that groups cells for description and restricted permutations.
 
-    The unit is taken from the first configured column that exists. Nothing is
-    guessed: when no column is configured and no fallback exists, the result has
-    a single unit and the caller is expected to refuse replicate-level inference.
+    The first complete column wins: the organoid design, then the caller's
+    ``fallback_columns``. A fallback such as the lane is a technical grouping,
+    not evidence of independent replication; replicate-level inference uses
+    :func:`resolve_replicate_units` instead.
     """
     min_control = cfg.cell_type.min_control_cells if min_control_cells is None else min_control_cells
     notes: List[str] = []
@@ -327,15 +334,79 @@ def resolve_experimental_units(
                 continue
             column = name
             break
-
-    if column:
-        units = pd.Series(adata.obs[column].astype(str).values, index=adata.obs_names)
-    else:
-        units = pd.Series("all_cells", index=adata.obs_names)
+    if not column:
         notes.append(
             "No experimental-unit column was configured or found; all cells are treated as one unit. "
             "Replicate-level inference is not possible in this state."
         )
+    return _build_units(adata, cfg, column, notes, min_control)
+
+
+def _missing_ids(adata: ad.AnnData, column: str) -> pd.Series:
+    """Cells of a perturbed-vs-control comparison that have no id in ``column``."""
+    values = adata.obs[column]
+    missing = values.isna() | values.astype(str).str.strip().eq("")
+    if OBS_CLASS in adata.obs.columns:
+        missing &= adata.obs[OBS_CLASS].astype(str).isin([CLASS_TARGETING, CLASS_NTC])
+    return missing
+
+
+def resolve_replicate_units(
+    adata: ad.AnnData, cfg: Config, *, fallback_columns: Sequence[str] = ()
+) -> ExperimentalUnits:
+    """Resolve the independent experimental unit for replicate-level inference.
+
+    ``replicate.unit_column`` is a declaration, not a preference: that column is
+    used or the result carries a ``refusal``. Without it, the organoid design
+    columns are used in their usual order. An incomplete column is refused; no
+    other column replaces it and no cell is dropped to make it complete.
+    """
+    declared = cfg.replicate.unit_column
+    candidates = [str(declared)] if declared else [*_candidate_unit_columns(cfg), *fallback_columns]
+    notes: List[str] = []
+    column = refusal = ""
+    for name in candidates:
+        if name not in adata.obs.columns:
+            notes.append(f"obs[{name!r}] was declared as the experimental unit but is not a column of this dataset.")
+            continue
+        n_missing = int(_missing_ids(adata, name).sum())
+        if n_missing:
+            refusal = (
+                f"Replicate-aware inference was skipped because obs[{name!r}], the experimental unit, is missing for "
+                f"{n_missing:,} perturbed or control cells. Provide complete metadata for this column; cells without "
+                "an id are not dropped, and no other column is used instead."
+            )
+        else:
+            column = name
+        break
+    else:
+        if declared:
+            refusal = (
+                f"Replicate-aware inference was skipped because replicate.unit_column={declared!r} is not a column of "
+                f"this dataset; no other column is used instead. Available: {sorted(map(str, adata.obs.columns))[:30]}"
+            )
+        else:
+            refusal = (
+                "Replicate-aware inference was skipped because no independent experimental unit was specified. "
+                "Configure replicate.unit_column with the appropriate experimental-unit metadata column. "
+                "Sequencing lanes are not used automatically, because a lane is not a biological replicate."
+            )
+    if refusal:
+        notes = [refusal] if declared else [*notes, refusal]
+    units = _build_units(adata, cfg, column, notes, cfg.replicate.min_cells_per_sample)
+    units.refusal = refusal
+    return units
+
+
+def _build_units(
+    adata: ad.AnnData, cfg: Config, column: str, notes: List[str], min_control: int
+) -> ExperimentalUnits:
+    """Describe the units of ``column``, or a single unit when ``column`` is empty."""
+    if column:
+        ids = adata.obs[column]
+        units = pd.Series(ids.astype(str).where(ids.notna()).values, index=adata.obs_names)
+    else:
+        units = pd.Series("all_cells", index=adata.obs_names)
 
     kind = "unspecified"
     organoid = getattr(cfg, "organoid", None)
@@ -356,7 +427,7 @@ def resolve_experimental_units(
     if klass is not None:
         control_counts = klass[klass == CLASS_NTC].groupby(units[klass == CLASS_NTC]).size()
         eligible = sorted(str(u) for u, n in control_counts.items() if n >= min_control)
-        if not eligible:
+        if not eligible and column:
             notes.append(
                 f"No experimental unit holds at least {min_control} non-targeting control cells, so no "
                 "within-unit perturbed-vs-control contrast is possible."
@@ -392,7 +463,10 @@ def resolve_experimental_units(
         block_column=block_column,
         notes=notes,
     )
-    if column:
+    # Publish only a declared unit: a fallback grouping must not be saved as the
+    # experimental unit, nor overwrite an input column of that name.
+    declared = cfg.replicate.unit_column
+    if column and column in ([declared] if declared else _candidate_unit_columns(cfg)):
         adata.obs[OBS_UNIT] = pd.Categorical(units.values)
     logger.info(
         "Experimental unit: %s (%d units, %d eligible for a within-unit contrast)",
