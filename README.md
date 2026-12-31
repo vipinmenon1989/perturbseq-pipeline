@@ -823,7 +823,7 @@ this work; its permutation-based empirical FDR on a transcriptome-wide gene set
 is a pre-existing calibration limitation of that stage, reported here because
 it affects interpretation of this demo. The interaction stage's calibration is a
 different question, answered on synthetic ground truth and reported in
-[`GENETIC_INTERACTION_FINAL_REPORT.md`](GENETIC_INTERACTION_FINAL_REPORT.md)
+[`GENETIC_INTERACTION_FINAL_REPORT.md`](docs/GENETIC_INTERACTION_FINAL_REPORT.md)
 §5.1: type I error 0.029–0.050 against a nominal 0.05, empirical FDR
 0.000–0.052 at BH 0.05, CI coverage 0.947–0.960 against a nominal 0.95.
 Neither number says anything about the other. The
@@ -841,7 +841,7 @@ against **95.9 %** in the conventional low-MOI sample of the same study. These p
 statistically significant knockdowns — only 31.7 % (high-MOI) and 38.1 % (conventional) are called
 down at BH 0.05. The numbers come from the separate
 conventional-versus-guide-pooled benchmark in
-[`GENETIC_INTERACTION_FINAL_REPORT.md`](GENETIC_INTERACTION_FINAL_REPORT.md)
+[`GENETIC_INTERACTION_FINAL_REPORT.md`](docs/GENETIC_INTERACTION_FINAL_REPORT.md)
 §5.4, not from this one command. The interaction stage, enabled in the
 same config, **refuses every pair** — of
 59,839 co-occurring target pairs the most frequent appears in 8 cells, far below
@@ -909,7 +909,7 @@ order, so what is estimated is **non-additivity of that construct**, not a
 construct-independent property of the gene pair. For the same analysis on an
 independent screen of a different modality — and for what cross-position
 replication can and cannot establish — see the Wessels 2023 results in
-[`GENETIC_INTERACTION_FINAL_REPORT.md`](GENETIC_INTERACTION_FINAL_REPORT.md) §5.3.
+[`GENETIC_INTERACTION_FINAL_REPORT.md`](docs/GENETIC_INTERACTION_FINAL_REPORT.md) §5.3.
 
 **Synthetic demonstration without a download:**
 [`notebooks/genetic_interactions_demo.ipynb`](notebooks/genetic_interactions_demo.ipynb)
@@ -1952,7 +1952,8 @@ demo/                      fetch_demo_data.py · sample_metadata.csv · organoid
 docs/                      methods.md · high_moi_assignment.md · genetic_interactions.md ·
                            cell_type_analysis.md · organoid_analysis.md · trajectory_and_programs.md ·
                            atlas.md · context_scores.md · replicate_analysis.md ·
-                           paired_guide_assignment.md · slurm.md · PIPELINE_DEVELOPMENT.md
+                           paired_guide_assignment.md · slurm.md · PIPELINE_DEVELOPMENT.md ·
+                           GENETIC_INTERACTION_*.md · PULL_REQUEST.md
 notebooks/                 demo_run_pipeline.ipynb · demo_organoid_pipeline.ipynb ·
                            genetic_interactions_demo.ipynb · prototype/ (original analyses)
 scripts/public_datasets/   download_datasets.sh + converters for Norman 2019, Yao 2024, Wessels 2023

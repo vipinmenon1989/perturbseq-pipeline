@@ -211,6 +211,6 @@ cells × 1,248 genes × 131 pairs.
 | Full methodological audit | `GENETIC_INTERACTION_INDEPENDENT_AUDIT.md` |
 | Verdict, criteria, limitations | `GENETIC_INTERACTION_FINAL_REPORT.md` |
 
-Method detail: [`docs/genetic_interactions.md`](docs/genetic_interactions.md).
+Method detail: [`docs/genetic_interactions.md`](genetic_interactions.md).
 Worked demonstration needing no download:
-[`notebooks/genetic_interactions_demo.ipynb`](notebooks/genetic_interactions_demo.ipynb).
+[`notebooks/genetic_interactions_demo.ipynb`](../notebooks/genetic_interactions_demo.ipynb).
